@@ -11,6 +11,7 @@ import { M3UProfileScreen } from "@/components/profile/m3u-profile-screen"
 import { SearchScreen } from "@/components/search/search-screen"
 import { CategoriesDrawer } from "@/components/categories/categories-drawer"
 import { VideoPlayer } from "@/components/player/video-player"
+import { StreamingPlayer } from "@/components/player/streaming-player"
 import { BottomNav, type NavTab } from "@/components/navigation/bottom-nav"
 import { AuroraBackground } from "@/components/ui/aurora-background"
 import { usePlayerStore, type AppView } from "@/store/use-player-store"
@@ -32,6 +33,9 @@ export function AppShell() {
     currentView,
     navigateTo,
     goBack,
+    currentWatchItem,
+    isStreaming,
+    stopStreaming,
   } = usePlayerStore()
   const activeProfile = useProfileStore((s) => s.activeProfileId)
 
@@ -159,7 +163,7 @@ export function AppShell() {
       {renderContent()}
 
       {/* Bottom nav - hidden during video playback */}
-      {!playerChannel && (
+      {!playerChannel && !isStreaming && (
         <BottomNav
           activeTab={activeTab}
           onTabChange={handleTabChange}
@@ -174,13 +178,21 @@ export function AppShell() {
         onSelectCategory={handleSelectCategory}
       />
 
-      {/* Video player overlay */}
+      {/* IPTV Video player overlay */}
       {playerChannel && (
         <VideoPlayer
           channel={playerChannel}
           onClose={handleClosePlayer}
           onNextChannel={currentIndex < currentChannelList.length - 1 ? handleNextChannel : undefined}
           onPrevChannel={currentIndex > 0 ? handlePrevChannel : undefined}
+        />
+      )}
+
+      {/* Streaming player overlay */}
+      {isStreaming && currentWatchItem && (
+        <StreamingPlayer
+          watchItem={currentWatchItem}
+          onClose={stopStreaming}
         />
       )}
     </div>

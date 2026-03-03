@@ -1,8 +1,9 @@
 import { create } from "zustand"
 import type { Channel, ParsedPlaylist } from "@/lib/m3u-parser"
 import type { TMDBMovie, TMDBDetail } from "@/lib/tmdb"
+import type { WatchItem } from "@/lib/streaming"
 
-export type AppView = "home" | "detail" | "categories" | "settings" | "profile" | "search" | "livetv" | "vod"
+export type AppView = "home" | "detail" | "categories" | "settings" | "profile" | "search" | "livetv" | "vod" | "player"
 
 interface PlayerState {
   playlist: ParsedPlaylist | null
@@ -26,6 +27,9 @@ interface PlayerState {
   isCasting: boolean
   castDeviceName: string | null
   viewMode: "grid" | "list"
+  
+  currentWatchItem: WatchItem | null
+  isStreaming: boolean
 
   setPlaylist: (playlist: ParsedPlaylist) => void
   setLoadingPlaylist: (loading: boolean) => void
@@ -51,6 +55,8 @@ interface PlayerState {
   setIsCasting: (casting: boolean) => void
   setCastDeviceName: (name: string | null) => void
   setViewMode: (mode: "grid" | "list") => void
+  playStreaming: (item: WatchItem) => void
+  stopStreaming: () => void
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -75,6 +81,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isCasting: false,
   castDeviceName: null,
   viewMode: "grid",
+  currentWatchItem: null,
+  isStreaming: false,
 
   setPlaylist: (playlist) => set({ playlist, playlistError: null }),
   setLoadingPlaylist: (loading) => set({ isLoadingPlaylist: loading }),
@@ -137,4 +145,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setIsCasting: (casting) => set({ isCasting: casting }),
   setCastDeviceName: (name) => set({ castDeviceName: name }),
   setViewMode: (mode) => set({ viewMode: mode }),
+  
+  playStreaming: (item) => set({ 
+    currentWatchItem: item, 
+    isStreaming: true,
+    currentView: "player",
+    isPlaying: true 
+  }),
+  
+  stopStreaming: () => set({ 
+    currentWatchItem: null, 
+    isStreaming: false,
+    currentView: "home",
+    isPlaying: false 
+  }),
 }))

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import { usePlayerStore } from "@/store/use-player-store"
 import {
   getMovieDetails,
@@ -11,9 +11,13 @@ import {
   getTrailerKey,
   genreTagClass,
   searchYouTubeTrailer,
+  getMovieSimilar,
+  getTVSimilar,
   type TMDBDetail,
+  type TMDBMovie,
 } from "@/lib/tmdb"
 import { YouTubePlayer } from "@/components/player/youtube-player"
+import { createWatchItem } from "@/lib/streaming"
 import Image from "next/image"
 import {
   ArrowLeft,
@@ -22,16 +26,25 @@ import {
   Loader2,
   ExternalLink,
   Cast,
+  Heart,
+  Plus,
+  Check,
+  Users,
 } from "lucide-react"
+import { isFavorite, toggleFavorite, addToFavorites, removeFromFavorites } from "@/lib/user-data"
+import { PosterCard } from "@/components/home/poster-card"
 
 export function ContentDetail() {
-  const { selectedContent, goBack } = usePlayerStore()
+  const { selectedContent, goBack, playStreaming, setSelectedContent } = usePlayerStore()
   const [detail, setDetail] = useState<TMDBDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeSeason, setActiveSeason] = useState(1)
   const [showTrailer, setShowTrailer] = useState(false)
   const [trailerVideoId, setTrailerVideoId] = useState<string | null>(null)
   const [trailerLoading, setTrailerLoading] = useState(false)
+  const [isFav, setIsFav] = useState(false)
+  const [similar, setSimilar] = useState<TMDBMovie[]>([])
+  const [showWatchParty, setShowWatchParty] = useState(false)
 
   const isTV = selectedContent?.media_type === "tv" || !!selectedContent?.first_air_date
 
@@ -48,12 +61,46 @@ export function ContentDetail() {
     }
   }
 
+  const handlePlayClick = useCallback(() => {
+    if (!selectedContent) return
+    const mediaType = isTV ? "tv" : "movie"
+    const itemTitle = detail?.title || detail?.name || selectedContent.title || selectedContent.name || ""
+    const itemPoster = tmdbImg(selectedContent.poster_path || detail?.poster_path, "w342")
+    const itemBackdrop = tmdbImg(selectedContent.backdrop_path || detail?.backdrop_path, "w1280")
+    const watchItem = createWatchItem(
+      selectedContent.id,
+      mediaType,
+      itemTitle,
+      itemPoster,
+      itemBackdrop
+    )
+    playStreaming(watchItem)
+  }, [selectedContent, detail, isTV, playStreaming])
+
+  const handleFavoriteToggle = async () => {
+    if (!selectedContent) return
+    const result = await toggleFavorite(selectedContent.id, isTV ? "tv" : "movie")
+    setIsFav(result)
+  }
+
+  const handleWatchPartyClick = () => {
+    setShowWatchParty(true)
+  }
+
   useEffect(() => {
     if (!selectedContent) return
     setLoading(true)
     const fetchDetail = isTV ? getTVDetails : getMovieDetails
     fetchDetail(selectedContent.id)
       .then((d) => setDetail(d))
+      .then(async () => {
+        const fav = await isFavorite(selectedContent.id, isTV ? "tv" : "movie")
+        setIsFav(fav)
+      })
+      .then(async () => {
+        const sim = isTV ? await getTVSimilar(selectedContent.id) : await getMovieSimilar(selectedContent.id)
+        setSimilar(sim.slice(0, 10))
+      })
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [selectedContent, isTV])
@@ -135,15 +182,34 @@ export function ContentDetail() {
 
         {/* Action buttons */}
         <div className="flex gap-3 mt-5">
-          <button className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-full bg-primary/20 border border-primary/30 backdrop-blur-sm transition-all hover:bg-primary/30 active:scale-[0.97]">
+          <button 
+            onClick={handlePlayClick}
+            className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-full bg-primary/20 border border-primary/30 backdrop-blur-sm transition-all hover:bg-primary/30 active:scale-[0.97]"
+          >
             <Play className="w-4 h-4 text-primary fill-primary" />
             <span className="text-sm font-semibold text-primary">Play</span>
+          </button>
+          <button 
+            onClick={handleFavoriteToggle}
+            className="flex items-center justify-center w-12 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97]"
+          >
+            {isFav ? (
+              <Heart className="w-4 h-4 text-red-500 fill-red-500" />
+            ) : (
+              <Heart className="w-4 h-4 text-foreground/50" />
+            )}
+          </button>
+          <button 
+            onClick={handleWatchPartyClick}
+            className="flex items-center justify-center w-12 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97]"
+          >
+            <Users className="w-4 h-4 text-foreground/50" />
           </button>
           {(trailerKey || !loading) && (
             <button
               onClick={handleTrailerClick}
               disabled={trailerLoading}
-              className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97] disabled:opacity-50"
+              className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97] disabled:opacity-50"
             >
               {trailerLoading ? (
                 <Loader2 className="w-4 h-4 text-foreground/60 animate-spin" />
@@ -153,9 +219,6 @@ export function ContentDetail() {
               <span className="text-sm font-medium text-foreground/70">Trailer</span>
             </button>
           )}
-          <button className="flex items-center justify-center w-12 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97]">
-            <Cast className="w-4 h-4 text-foreground/50" />
-          </button>
         </div>
 
         {/* Metadata row */}
@@ -239,6 +302,17 @@ export function ContentDetail() {
                     </div>
                   )
                 })}
+            </div>
+          </div>
+        )}
+        
+        {similar.length > 0 && (
+          <div className="mt-6">
+            <h4 className="text-xs text-foreground/30 uppercase tracking-wider font-medium mb-3">More Like This</h4>
+            <div className="flex gap-3 overflow-x-auto scrollbar-none pb-2">
+              {similar.map((item) => (
+                <PosterCard key={item.id} item={item} size="small" onPress={(i) => setSelectedContent(i)} />
+              ))}
             </div>
           </div>
         )}

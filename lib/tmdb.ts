@@ -256,3 +256,118 @@ export async function searchYouTubeTrailer(title: string, isTV: boolean = false)
     return null
   }
 }
+
+export async function getMovieRecommendations(id: number): Promise<TMDBMovie[]> {
+  const data = await tmdbFetch<{ results: TMDBMovie[] }>(`/movie/${id}/recommendations`)
+  return data.results
+}
+
+export async function getTVRecommendations(id: number): Promise<TMDBMovie[]> {
+  const data = await tmdbFetch<{ results: TMDBMovie[] }>(`/tv/${id}/recommendations`)
+  return data.results
+}
+
+export async function getMovieSimilar(id: number): Promise<TMDBMovie[]> {
+  const data = await tmdbFetch<{ results: TMDBMovie[] }>(`/movie/${id}/similar`)
+  return data.results
+}
+
+export async function getTVSimilar(id: number): Promise<TMDBMovie[]> {
+  const data = await tmdbFetch<{ results: TMDBMovie[] }>(`/tv/${id}/similar`)
+  return data.results
+}
+
+export interface TVSeasonDetail {
+  id: number
+  name: string
+  overview: string
+  season_number: number
+  episodes: {
+    id: number
+    name: string
+    overview: string
+    still_path: string | null
+    episode_number: number
+    season_number: number
+    runtime: number | null
+    air_date: string
+    vote_average: number
+  }[]
+}
+
+export async function getTVSeasonDetails(id: number, seasonNumber: number): Promise<TVSeasonDetail> {
+  return tmdbFetch<TVSeasonDetail>(`/tv/${id}/season/${seasonNumber}`)
+}
+
+export interface TMDBCast {
+  id: number
+  name: string
+  character: string
+  profile_path: string | null
+  known_for_department: string
+}
+
+export async function getMovieCast(id: number): Promise<TMDBCast[]> {
+  const data = await tmdbFetch<{ cast: TMDBCast[] }>(`/movie/${id}/credits`)
+  return data.cast.slice(0, 20)
+}
+
+export async function getTVCast(id: number): Promise<TMDBCast[]> {
+  const data = await tmdbFetch<{ cast: TMDBCast[] }>(`/tv/${id}/credits`)
+  return data.cast.slice(0, 20)
+}
+
+export interface Genre {
+  id: number
+  name: string
+}
+
+export async function getMovieGenres(): Promise<Genre[]> {
+  const data = await tmdbFetch<{ genres: Genre[] }>("/genre/movie/list")
+  return data.genres
+}
+
+export async function getTVGenres(): Promise<Genre[]> {
+  const data = await tmdbFetch<{ genres: Genre[] }>("/genre/tv/list")
+  return data.genres
+}
+
+export async function searchMovies(query: string, page: number = 1): Promise<TMDBSearchResult> {
+  return tmdbFetch<TMDBSearchResult>("/search/movie", { query, page: String(page) })
+}
+
+export async function searchTV(query: string, page: number = 1): Promise<TMDBSearchResult> {
+  return tmdbFetch<TMDBSearchResult>("/search/tv", { query, page: String(page) })
+}
+
+export async function searchPerson(query: string, page: number = 1): Promise<{ page: number; results: { id: number; name: string; profile_path: string | null; known_for: TMDBMovie[] }[] }> {
+  return tmdbFetch("/search/person", { query, page: String(page) })
+}
+
+export async function getPersonDetails(id: number): Promise<{ id: number; name: string; biography: string; profile_path: string | null; known_for: TMDBMovie[] }> {
+  return tmdbFetch(`/person/${id}`, { append_to_response: "combined_credits" })
+}
+
+export function isMovie(item: TMDBMovie | TMDBDetail): boolean {
+  return "title" in item && !("name" in item && "first_air_date" in item)
+}
+
+export function isTVShow(item: TMDBMovie | TMDBDetail): boolean {
+  return "name" in item && ("first_air_date" in item || "number_of_seasons" in item)
+}
+
+export function getMediaType(item: TMDBMovie | TMDBDetail): "movie" | "tv" {
+  return isTVShow(item) ? "tv" : "movie"
+}
+
+export function getTitle(item: TMDBMovie | TMDBDetail): string {
+  return item.title || item.name || ""
+}
+
+export function getPoster(item: TMDBMovie | TMDBDetail, size: string = "w500"): string | null {
+  return tmdbImg(item.poster_path, size)
+}
+
+export function getBackdrop(item: TMDBMovie | TMDBDetail, size: string = "w1280"): string | null {
+  return tmdbImg(item.backdrop_path, size)
+}
