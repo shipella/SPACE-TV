@@ -1,0 +1,13 @@
+{
+  "appId": "com.spacetv.app",
+  "appName": "SPACE TV",
+  "webDir": "out",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "webContentsDebuggingEnabled": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
