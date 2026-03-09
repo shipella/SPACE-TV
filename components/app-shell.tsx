@@ -1,21 +1,25 @@
 "use client"
 
-import { useState, useCallback, useMemo } from "react"
+import { useState, useCallback, useMemo, useEffect } from "react"
+import { AnimatePresence, motion } from "framer-motion"
 import { SpaceTvLoading } from "@/components/space-tv-loading"
+import { App as CapacitorApp } from "@capacitor/app"
 import { LoginScreen } from "@/components/auth/login-screen"
+import { BrowseScreen } from "@/components/browse/browse-screen"
 import { HomeScreen } from "@/components/home/home-screen"
 import { LiveTVScreen } from "@/components/livetv/live-tv-screen"
 import { ContentDetail } from "@/components/detail/content-detail"
 import { SettingsScreen } from "@/components/settings/settings-screen"
 import { M3UProfileScreen } from "@/components/profile/m3u-profile-screen"
 import { SearchScreen } from "@/components/search/search-screen"
-import { CategoriesDrawer } from "@/components/categories/categories-drawer"
 import { VideoPlayer } from "@/components/player/video-player"
 import { StreamingPlayer } from "@/components/player/streaming-player"
 import { BottomNav, type NavTab } from "@/components/navigation/bottom-nav"
+import { SportsScreen } from "@/components/sports/sports-screen"
 import { AuroraBackground } from "@/components/ui/aurora-background"
-import { usePlayerStore, type AppView } from "@/store/use-player-store"
+import { usePlayerStore } from "@/store/use-player-store"
 import { useProfileStore } from "@/store/use-profile-store"
+import { getPrimaryEpgUrl } from "@/lib/profile-playlists"
 import type { Channel } from "@/lib/m3u-parser"
 
 type AppScreen = "startup" | "login" | "app"
@@ -24,30 +28,37 @@ export function AppShell() {
   const [screen, setScreen] = useState<AppScreen>("startup")
   const [activeTab, setActiveTab] = useState<NavTab>("home")
   const [playerChannel, setPlayerChannel] = useState<Channel | null>(null)
-  const [categoriesOpen, setCategoriesOpen] = useState(false)
 
   const {
     setCurrentChannel,
     playlist,
-    setActiveCategory,
     currentView,
     navigateTo,
     goBack,
     currentWatchItem,
     isStreaming,
+    playNextInQueue,
+    autoNextEpisodeEnabled,
+    setEpgUrl,
     stopStreaming,
   } = usePlayerStore()
-  const activeProfile = useProfileStore((s) => s.activeProfileId)
+  const activeProfileId = useProfileStore((s) => s.activeProfileId)
+  const activeProfile = useProfileStore((s) => s.getActiveProfile())
 
   const handleStartupComplete = useCallback(() => {
-    if (activeProfile) setScreen("app")
+    if (activeProfileId) setScreen("app")
     else setScreen("login")
-  }, [activeProfile])
+  }, [activeProfileId])
 
   const handleLogin = useCallback(() => setScreen("app"), [])
   const handleLogout = useCallback(() => setScreen("login"), [])
 
   const handlePlayChannel = useCallback((channel: Channel) => {
+    setCurrentChannel(channel)
+    setPlayerChannel(channel)
+  }, [setCurrentChannel])
+
+  const handleSelectPlayerChannel = useCallback((channel: Channel) => {
     setCurrentChannel(channel)
     setPlayerChannel(channel)
   }, [setCurrentChannel])
@@ -81,16 +92,12 @@ export function AppShell() {
     if (tab === "home") navigateTo("home")
     else if (tab === "livetv") navigateTo("livetv")
     else if (tab === "search") navigateTo("search")
-    else if (tab === "favorites") {
-      setActiveCategory("Favorites")
-      navigateTo("home")
-    }
-    else if (tab === "profile") navigateTo("profile")
-  }, [setActiveCategory, navigateTo])
+    else if (tab === "sports") navigateTo("sports")
+    else if (tab === "settings") navigateTo("settings")
+  }, [navigateTo])
 
-  const handleOpenCategories = useCallback(() => setCategoriesOpen(true), [])
   const handleOpenSettings = useCallback(() => {
-    setActiveTab("profile")
+    setActiveTab("settings")
     navigateTo("settings")
   }, [navigateTo])
   const handleOpenSearch = useCallback(() => {
@@ -104,9 +111,59 @@ export function AppShell() {
     setActiveTab("home")
   }, [goBack])
 
-  const handleSelectCategory = useCallback((category: string) => {
-    setActiveCategory(category)
-  }, [setActiveCategory])
+  useEffect(() => {
+    setEpgUrl(getPrimaryEpgUrl(activeProfile))
+  }, [activeProfile, setEpgUrl])
+
+  useEffect(() => {
+    const originalOpen = window.open
+    window.open = (() => null) as typeof window.open
+
+    const handleBlankLinks = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null
+      const link = target?.closest("a[target='_blank']") as HTMLAnchorElement | null
+      if (link) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+
+    document.addEventListener("click", handleBlankLinks, true)
+
+    return () => {
+      window.open = originalOpen
+      document.removeEventListener("click", handleBlankLinks, true)
+    }
+  }, [])
+
+  useEffect(() => {
+    let removeListener: { remove: () => Promise<void> } | undefined
+
+    CapacitorApp.addListener("backButton", async () => {
+      if (playerChannel) {
+        setPlayerChannel(null)
+        return
+      }
+
+      if (isStreaming) {
+        stopStreaming()
+        return
+      }
+
+      if (currentView !== "home") {
+        handleBack()
+        return
+      }
+
+      await CapacitorApp.exitApp()
+    }).then((listener) => {
+      removeListener = listener
+    }).catch(() => {})
+
+    return () => {
+      void removeListener?.remove()
+    }
+  }, [currentView, handleBack, isStreaming, playerChannel, stopStreaming])
 
   // Startup
   if (screen === "startup") {
@@ -139,15 +196,18 @@ export function AppShell() {
       case "profile":
         return <M3UProfileScreen onBack={handleBack} />
       case "search":
-        return <SearchScreen onBack={handleBack} />
+        return <SearchScreen onBack={handleBack} onPlayChannel={handlePlayChannel} />
+      case "browse":
+        return <BrowseScreen onBack={handleBack} />
       case "livetv":
         return <LiveTVScreen onPlayChannel={handlePlayChannel} onBack={handleBack} />
+      case "sports":
+        return <SportsScreen onPlayChannel={handlePlayChannel} />
       case "home":
       default:
         return (
           <HomeScreen
             onPlayChannel={handlePlayChannel}
-            onOpenCategories={handleOpenCategories}
             onOpenSettings={handleOpenSettings}
             onOpenSearch={handleOpenSearch}
           />
@@ -160,7 +220,20 @@ export function AppShell() {
       {/* Aurora background - always visible */}
       <AuroraBackground />
 
-      {renderContent()}
+      <div className="flex flex-1 flex-col lg:pl-[248px]">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={currentView}
+            initial={{ opacity: 0, y: 16, filter: "blur(16px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -12, filter: "blur(12px)" }}
+            transition={{ type: "spring", stiffness: 180, damping: 22 }}
+            className="flex flex-1 flex-col"
+          >
+            {renderContent()}
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
       {/* Bottom nav - hidden during video playback */}
       {!playerChannel && !isStreaming && (
@@ -171,18 +244,12 @@ export function AppShell() {
         />
       )}
 
-      {/* Categories drawer */}
-      <CategoriesDrawer
-        open={categoriesOpen}
-        onClose={() => setCategoriesOpen(false)}
-        onSelectCategory={handleSelectCategory}
-      />
-
       {/* IPTV Video player overlay */}
       {playerChannel && (
         <VideoPlayer
           channel={playerChannel}
           onClose={handleClosePlayer}
+          onSelectChannel={handleSelectPlayerChannel}
           onNextChannel={currentIndex < currentChannelList.length - 1 ? handleNextChannel : undefined}
           onPrevChannel={currentIndex > 0 ? handlePrevChannel : undefined}
         />
@@ -192,6 +259,7 @@ export function AppShell() {
       {isStreaming && currentWatchItem && (
         <StreamingPlayer
           watchItem={currentWatchItem}
+          onNextEpisode={autoNextEpisodeEnabled && currentWatchItem.queue?.length ? playNextInQueue : undefined}
           onClose={stopStreaming}
         />
       )}

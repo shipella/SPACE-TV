@@ -1,9 +1,14 @@
 import { create } from "zustand"
+import { createJSONStorage, persist } from "zustand/middleware"
 import type { Channel, ParsedPlaylist } from "@/lib/m3u-parser"
 import type { TMDBMovie, TMDBDetail } from "@/lib/tmdb"
 import type { WatchItem } from "@/lib/streaming"
 
-export type AppView = "home" | "detail" | "categories" | "settings" | "profile" | "search" | "livetv" | "vod" | "player"
+export type AppView = "home" | "detail" | "categories" | "settings" | "profile" | "search" | "browse" | "livetv" | "sports" | "vod" | "player"
+
+export type BrowseSection = "new" | "movies" | "series"
+export type AppLanguage = "en" | "sw"
+export type AutoCaptionLanguage = "off" | "en" | "sw"
 
 interface PlayerState {
   playlist: ParsedPlaylist | null
@@ -30,6 +35,13 @@ interface PlayerState {
   
   currentWatchItem: WatchItem | null
   isStreaming: boolean
+  browseSection: BrowseSection
+  browseTitle: string
+  bufferSize: number
+  streamReconnectEnabled: boolean
+  autoNextEpisodeEnabled: boolean
+  autoCaptionLanguage: AutoCaptionLanguage
+  appLanguage: AppLanguage
 
   setPlaylist: (playlist: ParsedPlaylist) => void
   setLoadingPlaylist: (loading: boolean) => void
@@ -55,11 +67,19 @@ interface PlayerState {
   setIsCasting: (casting: boolean) => void
   setCastDeviceName: (name: string | null) => void
   setViewMode: (mode: "grid" | "list") => void
+  setBrowseSection: (section: BrowseSection, title?: string) => void
+  updateChannelStatus: (channelId: string, status: Channel["streamStatus"]) => void
+  setBufferSize: (size: number) => void
+  setStreamReconnectEnabled: (enabled: boolean) => void
+  setAutoNextEpisodeEnabled: (enabled: boolean) => void
+  setAutoCaptionLanguage: (language: AutoCaptionLanguage) => void
+  setAppLanguage: (language: AppLanguage) => void
   playStreaming: (item: WatchItem) => void
+  playNextInQueue: () => void
   stopStreaming: () => void
 }
 
-export const usePlayerStore = create<PlayerState>((set, get) => ({
+export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
   playlist: null,
   isLoadingPlaylist: false,
   playlistError: null,
@@ -83,6 +103,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   viewMode: "grid",
   currentWatchItem: null,
   isStreaming: false,
+  browseSection: "movies",
+  browseTitle: "Movies",
+  bufferSize: 60,
+  streamReconnectEnabled: true,
+  autoNextEpisodeEnabled: true,
+  autoCaptionLanguage: "off",
+  appLanguage: "en",
 
   setPlaylist: (playlist) => set({ playlist, playlistError: null }),
   setLoadingPlaylist: (loading) => set({ isLoadingPlaylist: loading }),
@@ -139,12 +166,33 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       selectedDetail: null,
       currentView: "home",
       previousView: "home",
+      browseSection: "movies",
+      browseTitle: "Movies",
     }),
 
   setEpgUrl: (url) => set({ epgUrl: url }),
   setIsCasting: (casting) => set({ isCasting: casting }),
   setCastDeviceName: (name) => set({ castDeviceName: name }),
   setViewMode: (mode) => set({ viewMode: mode }),
+  setBrowseSection: (section, title) => set({ browseSection: section, browseTitle: title || section }),
+  updateChannelStatus: (channelId, status) =>
+    set((state) => {
+      if (!state.playlist) return state
+
+      return {
+        playlist: {
+          ...state.playlist,
+          channels: state.playlist.channels.map((channel) =>
+            channel.id === channelId ? { ...channel, streamStatus: status } : channel,
+          ),
+        },
+      }
+    }),
+  setBufferSize: (size) => set({ bufferSize: size }),
+  setStreamReconnectEnabled: (enabled) => set({ streamReconnectEnabled: enabled }),
+  setAutoNextEpisodeEnabled: (enabled) => set({ autoNextEpisodeEnabled: enabled }),
+  setAutoCaptionLanguage: (language) => set({ autoCaptionLanguage: language }),
+  setAppLanguage: (language) => set({ appLanguage: language }),
   
   playStreaming: (item) => set({ 
     currentWatchItem: item, 
@@ -152,11 +200,43 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     currentView: "player",
     isPlaying: true 
   }),
+
+  playNextInQueue: () =>
+    set((state) => {
+      const queue = state.currentWatchItem?.queue || []
+      if (queue.length === 0) return state
+
+      const [nextItem, ...remaining] = queue
+
+      return {
+        currentWatchItem: {
+          ...nextItem,
+          queue: remaining,
+        },
+        isStreaming: true,
+        currentView: "player",
+        isPlaying: true,
+      }
+    }),
   
   stopStreaming: () => set({ 
     currentWatchItem: null, 
     isStreaming: false,
     currentView: "home",
     isPlaying: false 
+  }),
+}), {
+  name: "spacetv-player-store",
+  storage: createJSONStorage(() => localStorage),
+  partialize: (state) => ({
+    favorites: state.favorites,
+    recentlyWatched: state.recentlyWatched,
+    volume: state.volume,
+    viewMode: state.viewMode,
+    bufferSize: state.bufferSize,
+    streamReconnectEnabled: state.streamReconnectEnabled,
+    autoNextEpisodeEnabled: state.autoNextEpisodeEnabled,
+    autoCaptionLanguage: state.autoCaptionLanguage,
+    appLanguage: state.appLanguage,
   }),
 }))

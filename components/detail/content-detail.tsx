@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState, useCallback, useMemo } from "react"
 import { usePlayerStore } from "@/store/use-player-store"
 import {
   getMovieDetails,
@@ -9,30 +9,75 @@ import {
   getDirector,
   getRuntime,
   getTrailerKey,
+  getTVSeasonDetails,
   genreTagClass,
   searchYouTubeTrailer,
   getMovieSimilar,
   getTVSimilar,
   type TMDBDetail,
   type TMDBMovie,
+  type TVSeasonDetail,
 } from "@/lib/tmdb"
 import { YouTubePlayer } from "@/components/player/youtube-player"
 import { createWatchItem } from "@/lib/streaming"
+import { Skeleton } from "@/components/ui/skeleton"
 import Image from "next/image"
+import { motion } from "framer-motion"
 import {
   ArrowLeft,
   Play,
   Star,
   Loader2,
   ExternalLink,
-  Cast,
   Heart,
-  Plus,
-  Check,
   Users,
 } from "lucide-react"
-import { isFavorite, toggleFavorite, addToFavorites, removeFromFavorites } from "@/lib/user-data"
+import { isFavorite, toggleFavorite } from "@/lib/user-data"
 import { PosterCard } from "@/components/home/poster-card"
+import {
+  GlassButton,
+  GlassIconButton,
+  GlassSectionHeader,
+  GlassTab,
+} from "@/components/ui/liquid-glass"
+
+function DetailSkeleton() {
+  return (
+    <div className="flex flex-1 flex-col gap-5 px-5 pb-28 pt-5 animate-pulse">
+      <Skeleton className="relative w-full aspect-[16/10] rounded-[36px]" />
+      <div className="relative z-10">
+        <div className="flex gap-4">
+          <Skeleton className="shrink-0 w-[120px] aspect-[2/3] rounded-[26px]" />
+          <div className="flex flex-col justify-end flex-1">
+            <Skeleton className="h-8 w-3/4 rounded-lg mb-2" />
+            <Skeleton className="h-4 w-1/2 rounded-lg mb-4" />
+            <Skeleton className="h-4 w-1/4 rounded-lg" />
+          </div>
+        </div>
+        <div className="flex gap-3 mt-5">
+          <Skeleton className="flex-1 h-12 rounded-full" />
+          <Skeleton className="w-12 h-12 rounded-full" />
+          <Skeleton className="w-12 h-12 rounded-full" />
+        </div>
+        <div className="flex gap-3 mt-6">
+          <Skeleton className="flex-1 h-24 rounded-xl" />
+        </div>
+        <div className="mt-6">
+          <Skeleton className="h-4 w-20 rounded-lg mb-3" />
+          <div className="flex flex-wrap gap-2">
+            <Skeleton className="h-6 w-16 rounded-lg" />
+            <Skeleton className="h-6 w-20 rounded-lg" />
+            <Skeleton className="h-6 w-14 rounded-lg" />
+          </div>
+        </div>
+        <div className="mt-6">
+          <Skeleton className="h-4 w-16 rounded-lg mb-3" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export function ContentDetail() {
   const { selectedContent, goBack, playStreaming, setSelectedContent } = usePlayerStore()
@@ -45,6 +90,8 @@ export function ContentDetail() {
   const [isFav, setIsFav] = useState(false)
   const [similar, setSimilar] = useState<TMDBMovie[]>([])
   const [showWatchParty, setShowWatchParty] = useState(false)
+  const [seasonDetail, setSeasonDetail] = useState<TVSeasonDetail | null>(null)
+  const [seasonLoading, setSeasonLoading] = useState(false)
 
   const isTV = selectedContent?.media_type === "tv" || !!selectedContent?.first_air_date
 
@@ -77,6 +124,47 @@ export function ContentDetail() {
     playStreaming(watchItem)
   }, [selectedContent, detail, isTV, playStreaming])
 
+  const handleEpisodePlay = useCallback(
+    (episodeNumber: number) => {
+      if (!selectedContent) return
+
+      const episodes = seasonDetail?.episodes || []
+      const itemTitle = detail?.title || detail?.name || selectedContent.title || selectedContent.name || ""
+      const itemPoster = tmdbImg(selectedContent.poster_path || detail?.poster_path, "w342")
+      const itemBackdrop = tmdbImg(selectedContent.backdrop_path || detail?.backdrop_path, "w1280")
+      const currentEpisode = episodes.find((episode) => episode.episode_number === episodeNumber)
+      const queue = episodes
+        .filter((episode) => episode.episode_number > episodeNumber)
+        .map((episode) =>
+          createWatchItem(
+            selectedContent.id,
+            "tv",
+            `${itemTitle} - ${episode.name}`,
+            itemPoster,
+            itemBackdrop,
+            activeSeason,
+            episode.episode_number,
+            episode.name,
+          ),
+        )
+
+      playStreaming(
+        createWatchItem(
+          selectedContent.id,
+          "tv",
+          `${itemTitle} - ${currentEpisode?.name || `Episode ${episodeNumber}`}`,
+          itemPoster,
+          itemBackdrop,
+          activeSeason,
+          episodeNumber,
+          currentEpisode?.name,
+          queue,
+        ),
+      )
+    },
+    [activeSeason, detail, playStreaming, seasonDetail?.episodes, selectedContent],
+  )
+
   const handleFavoriteToggle = async () => {
     if (!selectedContent) return
     const result = await toggleFavorite(selectedContent.id, isTV ? "tv" : "movie")
@@ -105,6 +193,30 @@ export function ContentDetail() {
       .finally(() => setLoading(false))
   }, [selectedContent, isTV])
 
+  useEffect(() => {
+    if (!selectedContent || !isTV) return
+
+    let active = true
+    setSeasonLoading(true)
+
+    getTVSeasonDetails(selectedContent.id, activeSeason)
+      .then((data) => {
+        if (!active) return
+        setSeasonDetail(data)
+      })
+      .catch(() => {
+        if (!active) return
+        setSeasonDetail(null)
+      })
+      .finally(() => {
+        if (active) setSeasonLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activeSeason, isTV, selectedContent])
+
   if (!selectedContent) return null
 
   const title = detail?.title || detail?.name || selectedContent.title || selectedContent.name || ""
@@ -115,28 +227,22 @@ export function ContentDetail() {
   const director = detail ? getDirector(detail) : ""
   const rating = detail?.vote_average || selectedContent.vote_average || 0
   const releaseDate = detail?.release_date || detail?.first_air_date || selectedContent.release_date || selectedContent.first_air_date || ""
-  const cast = detail?.credits?.cast?.slice(0, 6) || []
+  const cast = detail?.credits?.cast?.slice(0, 10) || []
   const seasons = detail?.seasons?.filter((s) => s.season_number > 0) || []
   const trailerKey = detail ? getTrailerKey(detail) : null
+  const episodes = useMemo(() => seasonDetail?.episodes || [], [seasonDetail])
 
   return (
     <div className="flex flex-1 flex-col pb-28 overflow-y-auto">
-      {/* Backdrop */}
       <div className="relative w-full aspect-[16/10] overflow-hidden">
-        {backdrop && (
-          <Image src={backdrop} alt={title} fill className="object-cover" sizes="100vw" priority unoptimized />
-        )}
+        {backdrop && <Image src={backdrop} alt={title} fill className="object-cover" sizes="100vw" priority unoptimized />}
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-r from-background/80 via-transparent to-transparent" />
 
-        <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-5 pt-4 safe-area-top z-10">
-          <button
-            onClick={goBack}
-            className="flex h-10 w-10 items-center justify-center rounded-full glass"
-            aria-label="Go back"
-          >
+        <div className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-5 pt-5 safe-area-top">
+          <GlassIconButton onClick={goBack} size="sm" aria-label="Go back">
             <ArrowLeft className="h-5 w-5 text-foreground" />
-          </button>
+          </GlassIconButton>
           <span className="text-sm font-medium text-foreground/70 tracking-wide">
             {isTV ? "Series" : "Movie"}
           </span>
@@ -144,11 +250,9 @@ export function ContentDetail() {
         </div>
       </div>
 
-      {/* Content overlay */}
-      <div className="relative -mt-24 z-10 px-5">
+      <div className="relative z-10 -mt-24 px-5">
         <div className="flex gap-4">
-          {/* Poster */}
-          <div className="shrink-0 w-[120px] aspect-[2/3] rounded-xl overflow-hidden border border-white/[0.1] shadow-2xl shadow-black/50">
+          <div className="shrink-0 w-[120px] aspect-[2/3] overflow-hidden rounded-xl shadow-2xl shadow-black/40">
             {poster ? (
               <Image src={poster} alt={title} width={120} height={180} className="w-full h-full object-cover" unoptimized />
             ) : (
@@ -158,96 +262,84 @@ export function ContentDetail() {
             )}
           </div>
 
-          {/* Info */}
-          <div className="flex flex-col justify-end flex-1 min-w-0 pb-1">
-            <h1 className="text-2xl font-bold text-foreground leading-tight text-balance">{title}</h1>
-            {/* Genre tags with colors */}
-            {genres.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {genres.slice(0, 3).map((g) => (
-                  <span
-                    key={g.id}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${genreTagClass(g.name)}`}
-                  >
-                    {g.name}
-                  </span>
-                ))}
-              </div>
-            )}
-            {runtime && (
-              <p className="text-xs text-primary/80 mt-2 font-medium">{runtime}</p>
-            )}
-          </div>
-        </div>
-
-        {/* Action buttons */}
-        <div className="flex gap-3 mt-5">
-          <button 
-            onClick={handlePlayClick}
-            className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-full bg-primary/20 border border-primary/30 backdrop-blur-sm transition-all hover:bg-primary/30 active:scale-[0.97]"
-          >
-            <Play className="w-4 h-4 text-primary fill-primary" />
-            <span className="text-sm font-semibold text-primary">Play</span>
-          </button>
-          <button 
-            onClick={handleFavoriteToggle}
-            className="flex items-center justify-center w-12 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97]"
-          >
-            {isFav ? (
-              <Heart className="w-4 h-4 text-red-500 fill-red-500" />
-            ) : (
-              <Heart className="w-4 h-4 text-foreground/50" />
-            )}
-          </button>
-          <button 
-            onClick={handleWatchPartyClick}
-            className="flex items-center justify-center w-12 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97]"
-          >
-            <Users className="w-4 h-4 text-foreground/50" />
-          </button>
-          {(trailerKey || !loading) && (
-            <button
-              onClick={handleTrailerClick}
-              disabled={trailerLoading}
-              className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-full glass-heavy transition-all hover:bg-white/[0.1] active:scale-[0.97] disabled:opacity-50"
-            >
-              {trailerLoading ? (
-                <Loader2 className="w-4 h-4 text-foreground/60 animate-spin" />
-              ) : (
-                <ExternalLink className="w-4 h-4 text-foreground/60" />
-              )}
-              <span className="text-sm font-medium text-foreground/70">Trailer</span>
-            </button>
-          )}
-        </div>
-
-        {/* Metadata row */}
-        <div className="flex items-stretch mt-6 rounded-xl overflow-hidden glass divide-x divide-white/[0.06]">
-          <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
-            <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Release Date</span>
-            <span className="text-xs font-semibold text-foreground/80 mt-1">{releaseDate || "N/A"}</span>
-          </div>
-          <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
-            <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Director</span>
-            <span className="text-xs font-semibold text-foreground/80 mt-1 truncate max-w-full">{director}</span>
-          </div>
-          <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
-            <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Rating</span>
-            <div className="flex items-center gap-1 mt-1">
-              <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-              <span className="text-xs font-semibold text-foreground/80">{rating.toFixed(1)}</span>
+          <div className="flex min-w-0 flex-1 flex-col justify-end pb-1">
+            <div className="mb-3 flex flex-wrap gap-2">
+              {genres.slice(0, 3).map((g) => (
+                <span key={g.id} className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border ${genreTagClass(g.name)}`}>
+                  {g.name}
+                </span>
+              ))}
+            </div>
+            <h1 className="text-2xl font-bold text-foreground leading-tight text-balance sm:text-4xl">{title}</h1>
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-white/62 sm:text-sm">
+              {runtime && <span>{runtime}</span>}
+              {releaseDate && <span>{releaseDate}</span>}
+              <span className="flex items-center gap-1 text-amber-200"><Star className="h-4 w-4 fill-amber-200 text-amber-200" /> {rating.toFixed(1)}</span>
+              {director && <span>Dir. {director}</span>}
             </div>
           </div>
         </div>
 
+        <div className="mt-5 flex flex-wrap gap-3">
+          <GlassButton onClick={handlePlayClick} variant="primary" className="min-w-[160px] justify-center">
+            <Play className="w-4 h-4 fill-white text-white" />
+            Play Now
+          </GlassButton>
+          <GlassIconButton onClick={handleFavoriteToggle} aria-label={isFav ? "Remove favorite" : "Add favorite"}>
+            {isFav ? <Heart className="w-4 h-4 text-red-400 fill-red-400" /> : <Heart className="w-4 h-4 text-foreground/70" />}
+          </GlassIconButton>
+          <GlassIconButton onClick={handleWatchPartyClick} aria-label="Watch party">
+            <Users className="w-4 h-4 text-foreground/70" />
+          </GlassIconButton>
+          {(trailerKey || !loading) && (
+            <GlassButton onClick={handleTrailerClick} disabled={trailerLoading} variant="ghost">
+              {trailerLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
+              Trailer
+            </GlassButton>
+          )}
+        </div>
+
+        {detail?.overview && <p className="mt-5 max-w-2xl text-sm leading-6 text-white/56">{detail.overview}</p>}
+
+        <div className="mt-6 rounded-xl overflow-hidden bg-white/[0.04] divide-x divide-white/[0.06] flex items-stretch">
+          <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
+            <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Release Date</span>
+            <span className="mt-2 block text-sm font-semibold text-foreground/80">{releaseDate || "N/A"}</span>
+          </div>
+          <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
+            <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Director</span>
+            <span className="mt-2 block truncate text-sm font-semibold text-foreground/80">{director || "N/A"}</span>
+          </div>
+          <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
+            <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Rating</span>
+            <span className="mt-2 flex items-center justify-center gap-1 text-sm font-semibold text-foreground/80">
+              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+              {rating.toFixed(1)}
+            </span>
+          </div>
+        </div>
+
+      </div>
+
+      <div className="relative z-10 px-5 pt-6">
         {/* Cast */}
         {cast.length > 0 && (
           <div className="mt-6">
-            <h4 className="text-xs text-foreground/30 uppercase tracking-wider font-medium mb-3">Cast</h4>
-            <div className="flex flex-wrap gap-2">
+            <GlassSectionHeader title="On Cast" subtitle="TMDB Credits" className="mb-3" />
+            <div className="scrollbar-none flex gap-3 overflow-x-auto pb-2">
               {cast.map((c) => (
-                <div key={c.id} className="px-3 py-1.5 rounded-lg glass text-xs text-foreground/60 font-medium">
-                  {c.name}
+                <div key={c.id} className="w-[120px] shrink-0 rounded-[24px] bg-black/20 p-3">
+                  <div className="relative mx-auto h-20 w-20 overflow-hidden rounded-full border border-white/10 bg-white/6">
+                    {c.profile_path ? (
+                      <Image src={tmdbImg(c.profile_path, "w185") || ""} alt={c.name} fill className="object-cover" unoptimized />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[11px] text-white/28">No Photo</div>
+                    )}
+                  </div>
+                  <div className="mt-3 text-center">
+                    <div className="line-clamp-2 text-sm font-semibold text-white">{c.name}</div>
+                    <div className="mt-1 line-clamp-2 text-[11px] leading-4 text-white/44">{c.character || "Cast"}</div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -257,8 +349,8 @@ export function ContentDetail() {
         {/* Plot */}
         {detail?.overview && (
           <div className="mt-6">
-            <h4 className="text-xs text-foreground/30 uppercase tracking-wider font-medium mb-2">Plot</h4>
-            <p className="text-sm text-foreground/50 leading-relaxed">{detail.overview}</p>
+            <GlassSectionHeader title="Plot" subtitle="Storyline" className="mb-2" />
+            <div className="rounded-[24px] bg-black/18 p-5 text-sm leading-relaxed text-foreground/60">{detail.overview}</div>
           </div>
         )}
 
@@ -267,48 +359,74 @@ export function ContentDetail() {
           <div className="mt-6">
             <div className="flex gap-2 overflow-x-auto scrollbar-none pb-3">
               {seasons.map((s) => (
-                <button
+                <GlassTab
                   key={s.season_number}
                   onClick={() => setActiveSeason(s.season_number)}
-                  className={`shrink-0 px-4 py-2 rounded-full text-xs font-medium transition-all border ${
-                    activeSeason === s.season_number
-                      ? "bg-primary/20 border-primary/30 text-primary"
-                      : "glass text-foreground/40 hover:text-foreground/60"
-                  }`}
+                  active={activeSeason === s.season_number}
+                  className="shrink-0 px-4 py-2"
                 >
                   Season {s.season_number}
-                </button>
+                </GlassTab>
               ))}
             </div>
 
-            <div className="flex gap-3 overflow-x-auto scrollbar-none pb-2">
-              {seasons
-                .filter((s) => s.season_number === activeSeason)
-                .map((s) => {
-                  const seasonPoster = tmdbImg(s.poster_path, "w185")
-                  return (
-                    <div key={s.id} className="shrink-0 w-[100px]">
-                      <div className="aspect-[2/3] rounded-xl overflow-hidden border border-white/[0.08] bg-card">
-                        {seasonPoster ? (
-                          <Image src={seasonPoster} alt={s.name} width={100} height={150} className="w-full h-full object-cover" unoptimized />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <span className="text-[9px] text-foreground/20 text-center">{s.name}</span>
+            <div className="rounded-[24px] bg-black/20 p-4">
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] uppercase tracking-[0.24em] text-white/38">Netflix-style reveal</div>
+                  <div className="mt-1 text-lg font-semibold text-white">{seasonDetail?.name || `Season ${activeSeason}`}</div>
+                </div>
+                <div className="text-xs text-white/42">{episodes.length} episodes</div>
+              </div>
+
+              {seasonLoading ? (
+                <div className="flex items-center gap-2 text-sm text-white/54">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading episodes
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {episodes.map((episode) => {
+                    const still = tmdbImg(episode.still_path, "w500")
+                    const runtimeText = episode.runtime ? `${episode.runtime} min` : detail?.episode_run_time?.[0] ? `${detail.episode_run_time[0]} min` : "Runtime N/A"
+
+                    return (
+                      <motion.button
+                        key={episode.id}
+                        onClick={() => handleEpisodePlay(episode.episode_number)}
+                        whileHover={{ y: -2, scale: 1.005 }}
+                        whileTap={{ scale: 0.99 }}
+                        className="flex w-full gap-3 rounded-[20px] bg-white/[0.04] p-3 text-left"
+                      >
+                        <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-[18px] bg-white/6">
+                          {still ? (
+                            <Image src={still} alt={episode.name} fill className="object-cover" unoptimized />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-xs text-white/28">Episode {episode.episode_number}</div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <div className="text-[11px] uppercase tracking-[0.22em] text-white/36">Episode {episode.episode_number}</div>
+                              <div className="mt-1 text-sm font-semibold text-white">{episode.name}</div>
+                            </div>
+                            <div className="text-[11px] uppercase tracking-[0.18em] text-white/44">{runtimeText}</div>
                           </div>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-foreground/40 mt-1.5 truncate">{s.name}</p>
-                      <p className="text-[9px] text-foreground/20">{s.episode_count} episodes</p>
-                    </div>
-                  )
-                })}
+                          <p className="mt-2 line-clamp-2 text-xs leading-5 text-white/52">{episode.overview || "Play this episode and queue the remaining episodes automatically."}</p>
+                        </div>
+                      </motion.button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
         
         {similar.length > 0 && (
           <div className="mt-6">
-            <h4 className="text-xs text-foreground/30 uppercase tracking-wider font-medium mb-3">More Like This</h4>
+            <GlassSectionHeader title="More Like This" subtitle="Recommendations" className="mb-3" />
             <div className="flex gap-3 overflow-x-auto scrollbar-none pb-2">
               {similar.map((item) => (
                 <PosterCard key={item.id} item={item} size="small" onPress={(i) => setSelectedContent(i)} />
@@ -318,11 +436,7 @@ export function ContentDetail() {
         )}
       </div>
 
-      {loading && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background/60 backdrop-blur-sm z-20">
-          <Loader2 className="h-8 w-8 animate-spin text-primary/40" />
-        </div>
-      )}
+      {loading && <DetailSkeleton />}
 
       {showTrailer && trailerVideoId && (
         <YouTubePlayer

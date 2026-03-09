@@ -85,17 +85,14 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
   }, [])
 
   useEffect(() => {
-    // Phase 1: Shader fades in
     const shaderTimer = setTimeout(() => {
       setShaderOpacity(1)
     }, 200)
 
-    // Phase 2: Brand appears
     const brandTimer = setTimeout(() => {
       setBrandVisible(true)
     }, 800)
 
-    // Phase 3: Start loading
     const loadTimer = setTimeout(() => {
       setPhase("loading")
       simulateLoading()
@@ -128,7 +125,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
 
   return (
     <div className="relative flex h-dvh w-full flex-col items-center justify-center overflow-hidden bg-background">
-      {/* Shader background */}
       <div
         className="absolute inset-0 transition-opacity duration-[2000ms] ease-out"
         style={{ opacity: shaderOpacity * 0.6 }}
@@ -136,7 +132,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
         <ShaderAnimation />
       </div>
 
-      {/* Dark vignette overlay */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -145,7 +140,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
         }}
       />
 
-      {/* Top fade to black */}
       <div
         className="absolute top-0 left-0 right-0 h-32 pointer-events-none"
         style={{
@@ -153,7 +147,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
         }}
       />
 
-      {/* Bottom fade to black */}
       <div
         className="absolute bottom-0 left-0 right-0 h-40 pointer-events-none"
         style={{
@@ -161,9 +154,7 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
         }}
       />
 
-      {/* Content */}
       <div className="relative z-10 flex flex-col items-center justify-center gap-10 px-6">
-        {/* Brand logo area */}
         <div
           className={`flex flex-col items-center transition-all duration-[1200ms] ease-out ${
             brandVisible ? "opacity-100 translate-y-0 scale-100" : "opacity-0 translate-y-4 scale-95"
@@ -172,7 +163,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
           <BrandMark />
         </div>
 
-        {/* Loading area */}
         <div
           className={`flex flex-col items-center gap-5 transition-all duration-700 ease-out ${
             phase === "enter"
@@ -191,7 +181,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
         </div>
       </div>
 
-      {/* Bottom info */}
       <div
         className={`absolute bottom-8 md:bottom-10 left-0 right-0 flex flex-col items-center gap-2 transition-all duration-1000 ${
           brandVisible ? "opacity-100" : "opacity-0"
@@ -202,7 +191,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
         </span>
       </div>
 
-      {/* Ready state overlay */}
       <div
         className={`absolute inset-0 bg-background pointer-events-none transition-opacity duration-[800ms] ${
           phase === "enter" ? "opacity-100" : "opacity-0"

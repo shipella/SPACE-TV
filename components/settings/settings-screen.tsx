@@ -1,26 +1,15 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { GlassCard } from "@/components/ui/glass-card"
-import { useProfileStore } from "@/store/use-profile-store"
+import { GlassButton, GlassInput, GlassSettingsRow, GlassToggle } from "@/components/ui/liquid-glass"
+import { t } from "@/lib/app-language"
+import { tagPlaylistHealth } from "@/lib/iptv-health"
+import { clearWatchHistory } from "@/lib/user-data"
+import { ArrowLeft, ChevronRight, LayoutGrid, List, Loader2, LogOut, Plus, RefreshCw, Trash2, Tv2 } from "lucide-react"
+import { loadProfilePlaylists } from "@/lib/profile-playlists"
+import { getProfilePlaylists, useProfileStore, type Profile, type PlaylistSource } from "@/store/use-profile-store"
 import { usePlayerStore } from "@/store/use-player-store"
-import {
-  ArrowLeft,
-  LogOut,
-  User,
-  Trash2,
-  LayoutGrid,
-  List,
-  Link2,
-  Tv2,
-  Cast,
-  Shield,
-  Clock,
-  Globe,
-  ChevronRight,
-  Bell,
-  Download,
-} from "lucide-react"
 
 interface SettingsScreenProps {
   onLogout: () => void
@@ -28,48 +17,240 @@ interface SettingsScreenProps {
   onBack: () => void
 }
 
+interface SettingsItem {
+  icon: typeof Tv2
+  label: string
+  onClick?: () => void
+  action?: React.ReactNode
+  chevron?: boolean
+  destructive?: boolean
+  subtitle?: string
+  loading?: boolean
+}
+
+interface SettingsGroup {
+  title: string
+  items: SettingsItem[]
+}
+
+function EmptyPlaylistState({ onAdd }: { onAdd: () => void }) {
+  return (
+    <GlassCard intensity="medium" className="p-5 animate-float-in">
+      <div className="flex items-start gap-4">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Plus className="h-6 w-6" />
+        </div>
+        <div className="flex-1">
+          <h3 className="text-base font-semibold text-foreground">Add your first playlist</h3>
+          <p className="mt-2 text-sm leading-6 text-foreground/45">All M3U playlists were removed. Add a new M3U URL and optional EPG guide to load channels again.</p>
+          <GlassButton onClick={onAdd} variant="primary" className="mt-4 px-4 py-2 text-sm">
+            Add M3U + EPG
+          </GlassButton>
+        </div>
+      </div>
+    </GlassCard>
+  )
+}
+
+function ToggleRow({ label, enabled, onToggle, subtitle }: { label: string; enabled: boolean; onToggle: () => void; subtitle?: string }) {
+  return (
+    <div className="flex items-center justify-between border-t border-white/[0.06] pt-5 first:border-t-0 first:pt-0">
+      <div>
+        <div className="text-[18px] text-white">{label}</div>
+        {subtitle && <div className="mt-1 text-[12px] text-white/42">{subtitle}</div>}
+      </div>
+      <GlassToggle checked={enabled} onClick={onToggle} className="compact-toggle" />
+    </div>
+  )
+}
+
 export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScreenProps) {
-  const profile = useProfileStore((s) => s.getActiveProfile())
-  const removeProfile = useProfileStore((s) => s.removeProfile)
-  const clearState = usePlayerStore((s) => s.clearState)
-  const { epgUrl, setEpgUrl, viewMode, setViewMode } = usePlayerStore()
-  const [epgInput, setEpgInput] = useState(epgUrl)
-  const [showEpgInput, setShowEpgInput] = useState(false)
+  const profile = useProfileStore((state) => state.getActiveProfile())
+  const profiles = useProfileStore((state) => state.profiles)
+  const addPlaylistToProfile = useProfileStore((state) => state.addPlaylistToProfile)
+  const removePlaylistFromProfile = useProfileStore((state) => state.removePlaylistFromProfile)
+  const updateProfileEpg = useProfileStore((state) => state.updateProfileEpg)
+  const clearState = usePlayerStore((state) => state.clearState)
+  const {
+    viewMode,
+    setViewMode,
+    bufferSize,
+    setBufferSize,
+    streamReconnectEnabled,
+    setStreamReconnectEnabled,
+    autoNextEpisodeEnabled,
+    setAutoNextEpisodeEnabled,
+    autoCaptionLanguage,
+    setAutoCaptionLanguage,
+    appLanguage,
+    setAppLanguage,
+    setPlaylist,
+    setLoadingPlaylist,
+    setPlaylistError,
+    clearRecentlyWatched,
+    updateChannelStatus,
+  } = usePlayerStore()
+
+  const playlists = useMemo(() => getProfilePlaylists(profile), [profile])
+  const [showPlaylistInput, setShowPlaylistInput] = useState(playlists.length === 0)
+  const [playlistNameInput, setPlaylistNameInput] = useState("")
+  const [playlistUrlInput, setPlaylistUrlInput] = useState("")
+  const [epgInput, setEpgInput] = useState(profile?.epgUrl || "")
+  const [isReloading, setIsReloading] = useState(false)
+  const [isSavingPlaylist, setIsSavingPlaylist] = useState(false)
 
   const handleLogout = () => {
     clearState()
     onLogout()
   }
 
-  const handleSaveEpg = () => {
-    setEpgUrl(epgInput)
-    setShowEpgInput(false)
+  const runPlaylistReload = async (targetProfile?: Profile | null) => {
+    const nextProfile = targetProfile || profile
+
+    if (!nextProfile) {
+      onOpenProfile()
+      return
+    }
+
+    const nextPlaylists = getProfilePlaylists(nextProfile)
+    if (nextPlaylists.length === 0) {
+      setPlaylist({ channels: [], groups: [] })
+      setPlaylistError("Add at least one M3U playlist")
+      return
+    }
+
+    setIsReloading(true)
+    setLoadingPlaylist(true)
+
+    try {
+      const parsed = await loadProfilePlaylists(nextProfile)
+      setPlaylist(parsed)
+      setPlaylistError(null)
+      void tagPlaylistHealth(parsed, (channelId, status) => updateChannelStatus(channelId, status))
+    } catch (error: unknown) {
+      setPlaylistError(error instanceof Error ? error.message : "Failed to load playlists")
+    } finally {
+      setLoadingPlaylist(false)
+      setIsReloading(false)
+    }
   }
 
-  const settingsGroups = [
+  const handleSavePlaylist = async () => {
+    if (!profile) {
+      onOpenProfile()
+      return
+    }
+
+    if (!playlistUrlInput.trim()) return
+
+    setIsSavingPlaylist(true)
+
+    const nextPlaylist: PlaylistSource = {
+      id: `playlist-${Date.now()}`,
+      name: playlistNameInput.trim() || `Playlist ${playlists.length + 1}`,
+      url: playlistUrlInput.trim(),
+    }
+
+    const nextProfile: Profile = {
+      ...profile,
+      playlists: [...playlists, nextPlaylist],
+      m3uUrl: playlistUrlInput.trim(),
+      epgUrl: epgInput.trim(),
+      lastUsed: Date.now(),
+    }
+
+    try {
+      addPlaylistToProfile(profile.id, nextPlaylist)
+      updateProfileEpg(profile.id, epgInput)
+      await runPlaylistReload(nextProfile)
+      setPlaylistNameInput("")
+      setPlaylistUrlInput("")
+      setShowPlaylistInput(false)
+    } finally {
+      setIsSavingPlaylist(false)
+    }
+  }
+
+  const handleRemovePlaylist = async (playlistId: string) => {
+    if (!profile) return
+
+    const nextPlaylists = playlists.filter((playlist) => playlist.id !== playlistId)
+    removePlaylistFromProfile(profile.id, playlistId)
+
+    if (nextPlaylists.length === 0) {
+      setPlaylist({ channels: [], groups: [] })
+      setPlaylistError("Add at least one M3U playlist")
+      setShowPlaylistInput(true)
+      return
+    }
+
+    await runPlaylistReload({
+      ...profile,
+      playlists: nextPlaylists,
+      m3uUrl: nextPlaylists[0]?.url,
+      epgUrl: epgInput.trim(),
+    })
+  }
+
+  const handleSaveEpg = async () => {
+    if (!profile) {
+      onOpenProfile()
+      return
+    }
+
+    updateProfileEpg(profile.id, epgInput)
+    await runPlaylistReload({
+      ...profile,
+      playlists,
+      epgUrl: epgInput.trim(),
+    })
+  }
+
+  const handleClearCache = () => {
+    if (typeof window !== "undefined") {
+      localStorage.clear()
+    }
+    clearState()
+  }
+
+  const handleClearHistory = async () => {
+    clearRecentlyWatched()
+    await clearWatchHistory()
+  }
+
+  const settingsGroups: SettingsGroup[] = [
+    {
+      title: "Playback",
+      items: [
+        {
+          icon: RefreshCw,
+          label: "Force Refresh Playlists",
+          onClick: () => runPlaylistReload(),
+          subtitle: playlists.length > 0 ? `${playlists.length} M3U source(s)` : "No playlists",
+          chevron: true,
+          loading: isReloading,
+        },
+      ],
+    },
     {
       title: "Display",
       items: [
         {
           icon: LayoutGrid,
-          label: "View List",
+          label: "View Mode",
           action: (
-            <div className="flex items-center rounded-xl glass overflow-hidden">
+            <div className="flex items-center overflow-hidden rounded-xl glass">
               <button
                 onClick={() => setViewMode("grid")}
-                className={`flex h-9 w-10 items-center justify-center transition-all ${
-                  viewMode === "grid" ? "bg-white/[0.1] text-foreground" : "text-foreground/30"
-                }`}
-                aria-label="Grid view"
+                className={`flex h-9 w-10 items-center justify-center transition-all ${viewMode === "grid" ? "bg-white/[0.1] text-foreground" : "text-foreground/30"}`}
+                aria-label={t(appLanguage, "grid")}
               >
                 <LayoutGrid className="h-4 w-4" />
               </button>
               <button
                 onClick={() => setViewMode("list")}
-                className={`flex h-9 w-10 items-center justify-center transition-all ${
-                  viewMode === "list" ? "bg-white/[0.1] text-foreground" : "text-foreground/30"
-                }`}
-                aria-label="List view"
+                className={`flex h-9 w-10 items-center justify-center transition-all ${viewMode === "list" ? "bg-white/[0.1] text-foreground" : "text-foreground/30"}`}
+                aria-label={t(appLanguage, "list")}
               >
                 <List className="h-4 w-4" />
               </button>
@@ -82,62 +263,10 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
       title: "Account",
       items: [
         {
-          icon: User,
+          icon: Tv2,
           label: "M3U Profile",
           onClick: onOpenProfile,
-          chevron: true,
-        },
-        {
-          icon: Link2,
-          label: "EPG Guide URL",
-          onClick: () => setShowEpgInput(!showEpgInput),
-          subtitle: epgUrl || "Not set",
-          chevron: true,
-        },
-      ],
-    },
-    {
-      title: "Playback",
-      items: [
-        {
-          icon: Cast,
-          label: "Cast to Smart TV",
-          subtitle: "Chromecast, AirPlay, DLNA",
-          chevron: true,
-        },
-        {
-          icon: Download,
-          label: "Buffer Size",
-          subtitle: "Auto",
-          chevron: true,
-        },
-        {
-          icon: Globe,
-          label: "Subtitle Language",
-          subtitle: "English",
-          chevron: true,
-        },
-      ],
-    },
-    {
-      title: "App",
-      items: [
-        {
-          icon: Shield,
-          label: "Parental Control",
-          subtitle: "Off",
-          chevron: true,
-        },
-        {
-          icon: Bell,
-          label: "Notifications",
-          subtitle: "On",
-          chevron: true,
-        },
-        {
-          icon: Clock,
-          label: "EPG Timeline",
-          subtitle: epgUrl ? "Active" : "No EPG loaded",
+          subtitle: profile?.name || `${profiles.length} profile(s)`,
           chevron: true,
         },
       ],
@@ -148,7 +277,13 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
         {
           icon: Trash2,
           label: "Clear Watch History",
-          onClick: () => usePlayerStore.getState().clearRecentlyWatched(),
+          onClick: handleClearHistory,
+          destructive: true,
+        },
+        {
+          icon: Trash2,
+          label: "Clear Cache",
+          onClick: handleClearCache,
           destructive: true,
         },
       ],
@@ -156,107 +291,214 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
   ]
 
   return (
-    <div className="flex flex-1 flex-col pb-28 overflow-y-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between px-5 pt-4 pb-4 safe-area-top">
+    <div className="flex flex-1 flex-col overflow-y-auto pb-28">
+      <div className="flex items-center justify-between px-5 pb-4 pt-4 safe-area-top">
         <div className="flex items-center gap-3">
-          <button
-            onClick={onBack}
-            className="flex h-10 w-10 items-center justify-center rounded-xl glass"
-            aria-label="Go back"
-          >
+          <button onClick={onBack} className="flex h-10 w-10 items-center justify-center rounded-xl glass" aria-label="Go back">
             <ArrowLeft className="h-5 w-5 text-foreground/60" />
           </button>
-          <h1 className="text-lg font-bold text-foreground tracking-tight">Settings</h1>
+          <h1 className="text-lg font-bold tracking-tight text-foreground">{t(appLanguage, "settingsTitle")}</h1>
         </div>
-        <button
-          onClick={handleLogout}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-red-400/70 text-xs font-medium hover:bg-red-500/10 transition-colors"
-        >
+        <button onClick={handleLogout} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-red-400/70 transition-colors hover:bg-red-500/10">
           <LogOut className="h-3.5 w-3.5" />
           Logout
         </button>
       </div>
 
       <div className="flex flex-col gap-5 px-5">
+        <div>
+          <div className="mb-2 flex items-center justify-between px-1">
+            <h3 className="text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground/25">Playlist Manager</h3>
+            <button onClick={() => setShowPlaylistInput((value) => !value)} className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
+              + Add
+            </button>
+          </div>
+
+          {playlists.length === 0 ? (
+            <EmptyPlaylistState onAdd={() => setShowPlaylistInput(true)} />
+          ) : (
+            <div className="space-y-3">
+              {playlists.map((playlist) => (
+                <GlassCard key={playlist.id} intensity="medium" className="p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                      <Tv2 className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-foreground">{playlist.name}</div>
+                      <div className="mt-1 truncate text-[11px] text-foreground/28">{playlist.url}</div>
+                    </div>
+                    <button onClick={() => void handleRemovePlaylist(playlist.id)} className="flex h-10 w-10 items-center justify-center rounded-full glass" aria-label={`Delete ${playlist.name}`}>
+                      <Trash2 className="h-4 w-4 text-red-400/60" />
+                    </button>
+                  </div>
+                </GlassCard>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {showPlaylistInput && (
+          <GlassCard intensity="medium" className="p-4 animate-float-in">
+            <label className="mb-2 block text-[10px] font-medium uppercase tracking-wider text-foreground/30">Playlist Name</label>
+            <GlassInput
+              type="text"
+              value={playlistNameInput}
+              onChange={(event) => setPlaylistNameInput(event.target.value)}
+              placeholder="My Sports Playlist"
+              className="mb-3 w-full"
+            />
+
+            <label className="mb-2 block text-[10px] font-medium uppercase tracking-wider text-foreground/30">M3U Playlist URL</label>
+            <GlassInput
+              type="url"
+              value={playlistUrlInput}
+              onChange={(event) => setPlaylistUrlInput(event.target.value)}
+              placeholder="http://example.com/playlist.m3u"
+              className="mb-3 w-full"
+            />
+
+            <label className="mb-2 block text-[10px] font-medium uppercase tracking-wider text-foreground/30">EPG Guide URL (optional)</label>
+            <GlassInput
+              type="url"
+              value={epgInput}
+              onChange={(event) => setEpgInput(event.target.value)}
+              placeholder="http://example.com/epg.xml"
+              className="mb-3 w-full"
+            />
+
+            <div className="flex gap-2">
+              <GlassButton
+                onClick={() => void handleSavePlaylist()}
+                disabled={!playlistUrlInput.trim() || isSavingPlaylist}
+                variant="primary"
+                className="flex-1 justify-center gap-2 rounded-[20px] py-2.5 disabled:opacity-50"
+              >
+                {isSavingPlaylist && <Loader2 className="h-4 w-4 animate-spin" />}
+                {isSavingPlaylist ? "Saving..." : "Save playlist"}
+              </GlassButton>
+              <GlassButton onClick={() => setShowPlaylistInput(false)} variant="ghost" className="rounded-[20px] px-4 py-2.5 text-sm">
+                Cancel
+              </GlassButton>
+            </div>
+          </GlassCard>
+        )}
+
+        <GlassCard intensity="medium" className="p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-foreground/30">EPG Guide URL</div>
+              <div className="mt-1 text-sm text-foreground/70">Optional XMLTV guide for all active playlists</div>
+            </div>
+            <GlassButton onClick={() => void handleSaveEpg()} variant="primary" className="px-4 py-2 text-xs uppercase tracking-[0.18em]">
+              Save EPG
+            </GlassButton>
+          </div>
+          <GlassInput
+            type="url"
+            value={epgInput}
+            onChange={(event) => setEpgInput(event.target.value)}
+            placeholder="http://example.com/epg.xml"
+            className="w-full"
+          />
+        </GlassCard>
+
+        <GlassCard intensity="medium" className="space-y-5 p-4">
+          <div>
+            <div className="text-[10px] font-medium uppercase tracking-wider text-foreground/30">Playback tuning</div>
+            <div className="mt-1 text-sm text-foreground/50">Control IPTV buffering, reconnect behavior, and next-episode preferences.</div>
+          </div>
+
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[17px] font-medium text-white">Buffer size</span>
+              <span className="text-[14px] text-white/48">{bufferSize}s</span>
+            </div>
+            <input type="range" min="15" max="120" step="5" value={bufferSize} onChange={(event) => setBufferSize(Number(event.target.value))} className="glass-slider w-full" />
+          </div>
+
+          <ToggleRow label="Stream reconnect" enabled={streamReconnectEnabled} onToggle={() => setStreamReconnectEnabled(!streamReconnectEnabled)} subtitle="Retry IPTV streams automatically after network errors." />
+          <ToggleRow label="Auto-play next episode" enabled={autoNextEpisodeEnabled} onToggle={() => setAutoNextEpisodeEnabled(!autoNextEpisodeEnabled)} subtitle="Use queued next episodes when available." />
+        </GlassCard>
+
+        <GlassCard intensity="medium" className="space-y-5 p-4">
+          <div>
+            <div className="text-[10px] font-medium uppercase tracking-wider text-foreground/30">Captions & language</div>
+            <div className="mt-1 text-sm text-foreground/50">Choose app language and your preferred auto-caption language for movie and TV playback.</div>
+          </div>
+
+          <div>
+            <div className="mb-3 text-[17px] font-medium text-white">{t(appLanguage, "language")}</div>
+            <div className="flex gap-3">
+              <button onClick={() => setAppLanguage("en")} className={appLanguage === "en" ? "rounded-full bg-white px-5 py-3 text-sm font-semibold text-slate-950" : "rounded-full bg-white/8 px-5 py-3 text-sm text-white/74"}>
+                {t(appLanguage, "english")}
+              </button>
+              <button onClick={() => setAppLanguage("sw")} className={appLanguage === "sw" ? "rounded-full bg-white px-5 py-3 text-sm font-semibold text-slate-950" : "rounded-full bg-white/8 px-5 py-3 text-sm text-white/74"}>
+                {t(appLanguage, "swahili")}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-3 text-[17px] font-medium text-white">Auto captions</div>
+            <div className="flex flex-wrap gap-3">
+              {([
+                { value: "off", label: "Off" },
+                { value: "en", label: "English" },
+                { value: "sw", label: "Swahili" },
+              ] as const).map((option) => (
+                <button
+                  key={option.value}
+                  onClick={() => setAutoCaptionLanguage(option.value)}
+                  className={autoCaptionLanguage === option.value ? "rounded-full bg-white px-5 py-3 text-sm font-semibold text-slate-950" : "rounded-full bg-white/8 px-5 py-3 text-sm text-white/74"}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-[12px] leading-5 text-white/40">Auto-generated captions are saved as a preference. Direct generation depends on stream/player support for each source.</p>
+          </div>
+        </GlassCard>
+
         {settingsGroups.map((group) => (
           <div key={group.title}>
-            <h3 className="text-[10px] uppercase tracking-[0.15em] text-foreground/25 font-semibold mb-2 px-1">
-              {group.title}
-            </h3>
-            <div className="rounded-2xl glass-heavy overflow-hidden divide-y divide-white/[0.04]">
+            <h3 className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground/25">{group.title}</h3>
+            <div className="overflow-hidden rounded-2xl glass-heavy divide-y divide-white/[0.04]">
               {group.items.map((item) => (
-                <button
-                  key={item.label}
-                  onClick={item.onClick}
-                  className={`flex items-center gap-3 w-full px-4 py-3.5 text-left transition-all hover:bg-white/[0.04] active:bg-white/[0.06] ${
-                    !item.onClick && !item.action ? "cursor-default" : ""
-                  }`}
-                  disabled={!item.onClick && !item.action}
-                >
-                  <item.icon className={`h-5 w-5 shrink-0 ${
-                    (item as any).destructive ? "text-red-400/50" : "text-foreground/30"
-                  }`} />
-                  <div className="flex-1 min-w-0">
-                    <span className={`text-sm font-medium ${
-                      (item as any).destructive ? "text-red-400/70" : "text-foreground/70"
-                    }`}>
-                      {item.label}
-                    </span>
-                    {(item as any).subtitle && (
-                      <p className="text-[11px] text-foreground/25 mt-0.5 truncate">{(item as any).subtitle}</p>
-                    )}
-                  </div>
-                  {item.action || (
-                    (item as any).chevron && <ChevronRight className="h-4 w-4 text-foreground/15 shrink-0" />
-                  )}
-                </button>
+                item.onClick ? (
+                  <button
+                    key={item.label}
+                    onClick={item.onClick}
+                    className="w-full text-left transition-all hover:bg-white/[0.04] active:bg-white/[0.06]"
+                  >
+                    <GlassSettingsRow
+                      icon={<item.icon className={item.destructive ? "h-5 w-5 text-red-400/50" : "h-5 w-5 text-foreground/30"} />}
+                      label={item.label}
+                      description={item.subtitle}
+                      endSlot={<>{item.loading && <Loader2 className="h-4 w-4 animate-spin text-primary" />}{item.chevron ? <ChevronRight className="h-4 w-4 shrink-0 text-foreground/15" /> : null}</>}
+                    />
+                  </button>
+                ) : (
+                  <GlassSettingsRow
+                    key={item.label}
+                    icon={<item.icon className={item.destructive ? "h-5 w-5 text-red-400/50" : "h-5 w-5 text-foreground/30"} />}
+                    label={item.label}
+                    description={item.subtitle}
+                    endSlot={item.action}
+                  />
+                )
               ))}
             </div>
           </div>
         ))}
 
-        {/* EPG Input expandable */}
-        {showEpgInput && (
-          <GlassCard intensity="medium" className="p-4 animate-float-in">
-            <label className="text-[10px] uppercase tracking-wider text-foreground/30 font-medium mb-2 block">
-              EPG Guide URL (XMLTV)
-            </label>
-            <input
-              type="url"
-              value={epgInput}
-              onChange={(e) => setEpgInput(e.target.value)}
-              placeholder="http://example.com/epg.xml"
-              className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.07] text-foreground text-sm placeholder:text-foreground/15 focus:outline-none focus:border-primary/30 transition-colors mb-3"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={handleSaveEpg}
-                className="flex-1 py-2.5 rounded-xl bg-primary/15 border border-primary/25 text-primary text-sm font-semibold hover:bg-primary/25 transition-colors"
-              >
-                Save EPG
-              </button>
-              <button
-                onClick={() => setShowEpgInput(false)}
-                className="px-4 py-2.5 rounded-xl glass text-foreground/40 text-sm font-medium"
-              >
-                Cancel
-              </button>
-            </div>
-          </GlassCard>
-        )}
-
-        {/* App info */}
-        <div className="flex flex-col items-center gap-2 py-6 mt-2">
+        <div className="mt-2 flex flex-col items-center gap-2 py-6">
           <div className="flex items-baseline gap-0.5">
             <span className="text-xs font-bold text-foreground/15">SPACE</span>
-            <span className="text-[7px] text-foreground/10 align-super">{"®"}</span>
-            <span className="text-[8px] tracking-[0.15em] uppercase text-foreground/10 ml-1">TV</span>
+            <span className="align-super text-[7px] text-foreground/10">{"®"}</span>
+            <span className="ml-1 text-[8px] uppercase tracking-[0.15em] text-foreground/10">TV</span>
           </div>
-          <span className="text-[10px] text-foreground/10">Version 1.3.0</span>
-          <span className="text-[9px] tracking-[0.25em] uppercase text-foreground/[0.06] font-medium mt-1">
-            Designed by Brian Shipella
-          </span>
+          <span className="text-[10px] text-foreground/10">Version 1.4.0</span>
         </div>
       </div>
     </div>

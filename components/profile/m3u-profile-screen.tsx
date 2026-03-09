@@ -1,6 +1,6 @@
 "use client"
 
-import { useProfileStore } from "@/store/use-profile-store"
+import { getProfilePlaylists, useProfileStore } from "@/store/use-profile-store"
 import { GlassCard } from "@/components/ui/glass-card"
 import { ArrowLeft, Link2, Trash2, Pencil, ToggleLeft, ToggleRight } from "lucide-react"
 import Image from "next/image"
@@ -70,11 +70,14 @@ export function M3UProfileScreen({ onBack }: M3UProfileScreenProps) {
           <GlassCard intensity="medium" className="w-full max-w-sm p-5">
             <div className="flex items-start justify-between mb-4">
               <div className="min-w-0 flex-1">
-                <h3 className="text-lg font-bold text-foreground">{activeProfile.name}</h3>
-                <p className="text-xs text-foreground/30 mt-0.5 truncate">
-                  {activeProfile.m3uUrl || activeProfile.server || "No URL set"}
-                </p>
-              </div>
+                  <h3 className="text-lg font-bold text-foreground">{activeProfile.name}</h3>
+                  <p className="text-xs text-foreground/30 mt-0.5 truncate">
+                  {getProfilePlaylists(activeProfile)[0]?.url || activeProfile.server || "No URL set"}
+                  </p>
+                  <p className="text-[10px] text-foreground/20 mt-1">
+                    {getProfilePlaylists(activeProfile).length} playlist(s) {activeProfile.epgUrl ? `• EPG ready` : "• No EPG"}
+                  </p>
+                </div>
               <div className="text-right shrink-0 ml-4">
                 <span className="text-4xl font-bold text-foreground/90 leading-none">{daysRemaining}</span>
                 <p className="text-[10px] text-foreground/30 mt-0.5">Days Remaining</p>

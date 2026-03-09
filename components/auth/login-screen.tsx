@@ -46,6 +46,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [step, setStep] = useState<"welcome" | "form">("welcome")
   const [tab, setTab] = useState<"m3u" | "xtream">("m3u")
   const [m3uUrl, setM3uUrl] = useState("")
+  const [epgUrl, setEpgUrl] = useState("")
   const [profileName, setProfileName] = useState("")
   const [server, setServer] = useState("")
   const [username, setUsername] = useState("")
@@ -70,7 +71,15 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
           id: `profile-${Date.now()}`,
           name: profileName || "My Playlist",
           type: "m3u",
+          playlists: [
+            {
+              id: `playlist-${Date.now()}`,
+              name: profileName || "Playlist 1",
+              url: m3uUrl.trim(),
+            },
+          ],
           m3uUrl: m3uUrl.trim(),
+          epgUrl: epgUrl.trim(),
           createdAt: Date.now(),
           lastUsed: Date.now(),
         }
@@ -229,18 +238,32 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
               </div>
 
               {tab === "m3u" ? (
-                <div className="space-y-1.5">
-                  <label className="text-[10px] tracking-wider uppercase text-foreground/30 font-medium">
-                    M3U Playlist URL
-                  </label>
-                  <input
-                    type="url" value={m3uUrl} onChange={(e) => { setM3uUrl(e.target.value); setError("") }}
-                    placeholder="http://example.com/playlist.m3u"
-                    className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.07]
-                      text-foreground text-sm placeholder:text-foreground/15
-                      focus:outline-none focus:border-primary/30 transition-colors"
-                  />
-                </div>
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] tracking-wider uppercase text-foreground/30 font-medium">
+                      M3U Playlist URL
+                    </label>
+                    <input
+                      type="url" value={m3uUrl} onChange={(e) => { setM3uUrl(e.target.value); setError("") }}
+                      placeholder="http://example.com/playlist.m3u"
+                      className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.07]
+                        text-foreground text-sm placeholder:text-foreground/15
+                        focus:outline-none focus:border-primary/30 transition-colors"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] tracking-wider uppercase text-foreground/30 font-medium">
+                      EPG URL (optional)
+                    </label>
+                    <input
+                      type="url" value={epgUrl} onChange={(e) => { setEpgUrl(e.target.value); setError("") }}
+                      placeholder="http://example.com/epg.xml"
+                      className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.07]
+                        text-foreground text-sm placeholder:text-foreground/15
+                        focus:outline-none focus:border-primary/30 transition-colors"
+                    />
+                  </div>
+                </>
               ) : (
                 <>
                   <div className="space-y-1.5">

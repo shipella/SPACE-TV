@@ -1,48 +1,18 @@
-export const VIDSRC_BASE = "https://vidsrc.to"
-
-export function getMovieStreamUrl(tmdbId: number): string {
-  return `${VIDSRC_BASE}/embed/movie/${tmdbId}`
-}
-
-export function getTVStreamUrl(tmdbId: number, season: number, episode: number): string {
-  return `${VIDSRC_BASE}/embed/tv/${tmdbId}/${season}/${episode}`
-}
-
-export function getMovieEmbedUrl(tmdbId: number): string {
-  return `https://vidsrc.me/embed/${tmdbId}`
-}
-
-export function getTVEmbedUrl(tmdbId: number, season: number, episode: number): string {
-  return `https://vidsrc.me/embed/${tmdbId}-${season}-${episode}`
-}
+import {
+  getProviderUrl,
+  STREAM_PROVIDER_OPTIONS,
+  type StreamProviderId,
+} from "@/services/streamProviders"
 
 export type StreamQuality = "1080p" | "720p" | "480p" | "360p" | "auto"
+export type StreamProvider = StreamProviderId
 
 export interface StreamSource {
   url: string
   quality: StreamQuality
   type: "iframe" | "hls" | "mp4"
-}
-
-export async function getStreamSource(
-  tmdbId: number,
-  mediaType: "movie" | "tv",
-  season?: number,
-  episode?: number
-): Promise<StreamSource> {
-  if (mediaType === "movie") {
-    return {
-      url: getMovieStreamUrl(tmdbId),
-      quality: "auto",
-      type: "iframe",
-    }
-  } else {
-    return {
-      url: getTVStreamUrl(tmdbId, season || 1, episode || 1),
-      quality: "auto",
-      type: "iframe",
-    }
-  }
+  provider: StreamProvider
+  providerName: string
 }
 
 export interface WatchItem {
@@ -54,6 +24,41 @@ export interface WatchItem {
   season?: number
   episode?: number
   episodeName?: string
+  queue?: WatchItem[]
+}
+
+export const STREAM_PROVIDERS = STREAM_PROVIDER_OPTIONS.map((provider) => ({
+  id: provider.id,
+  name: provider.name,
+}))
+
+export function getStreamUrlByProvider(
+  tmdbId: number,
+  mediaType: "movie" | "tv",
+  provider: StreamProvider,
+  season?: number,
+  episode?: number,
+) {
+  return getProviderUrl(provider, tmdbId, mediaType, season, episode)
+}
+
+export async function getStreamSource(
+  tmdbId: number,
+  mediaType: "movie" | "tv",
+  season?: number,
+  episode?: number,
+  provider: StreamProvider = mediaType === "movie" ? "CINESTREAM" : "WEBTOR",
+): Promise<StreamSource> {
+  const url = getStreamUrlByProvider(tmdbId, mediaType, provider, season, episode)
+  const providerName = STREAM_PROVIDERS.find((item) => item.id === provider)?.name || provider
+
+  return {
+    url,
+    quality: "auto",
+    type: "iframe",
+    provider,
+    providerName,
+  }
 }
 
 export function createWatchItem(
@@ -64,7 +69,8 @@ export function createWatchItem(
   backdrop?: string | null,
   season?: number,
   episode?: number,
-  episodeName?: string
+  episodeName?: string,
+  queue?: WatchItem[],
 ): WatchItem {
   return {
     tmdbId,
@@ -75,5 +81,6 @@ export function createWatchItem(
     season,
     episode,
     episodeName,
+    queue,
   }
 }

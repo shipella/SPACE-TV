@@ -1,89 +1,55 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Image from "next/image"
+import { Filter, Radio, Search, Tv } from "lucide-react"
+import { GlassCard, GlassChip, GlassIconButton, GlassSidebarSheet } from "@/components/ui/liquid-glass"
+import { t } from "@/lib/app-language"
 import { usePlayerStore } from "@/store/use-player-store"
 import { useProfileStore } from "@/store/use-profile-store"
-import { parseM3U, type Channel } from "@/lib/m3u-parser"
-import { ArrowLeft, Radio, Tv, Film, Music, Heart, BookOpen, Gamepad2, Sparkles, Loader2 } from "lucide-react"
-import Image from "next/image"
-import { cn } from "@/lib/utils"
+import type { Channel } from "@/lib/m3u-parser"
 
 interface LiveTVScreenProps {
   onPlayChannel: (channel: Channel) => void
   onBack: () => void
 }
 
-const CATEGORY_COLORS: Record<string, string> = {
-  movies: "bg-purple-500/80 border-purple-400 text-white",
-  movie: "bg-purple-500/80 border-purple-400 text-white",
-  film: "bg-purple-500/80 border-purple-400 text-white",
-  entertainment: "bg-pink-500/80 border-pink-400 text-white",
-  music: "bg-green-500/80 border-green-400 text-white",
-  kids: "bg-yellow-500/80 border-yellow-400 text-black",
-  children: "bg-yellow-500/80 border-yellow-400 text-black",
-  news: "bg-blue-500/80 border-blue-400 text-white",
-  sports: "bg-red-500/80 border-red-400 text-white",
-  religion: "bg-amber-600/80 border-amber-500 text-white",
-  religious: "bg-amber-600/80 border-amber-500 text-white",
-  documentary: "bg-cyan-500/80 border-cyan-400 text-white",
-  docs: "bg-cyan-500/80 border-cyan-400 text-white",
-  gaming: "bg-indigo-500/80 border-indigo-400 text-white",
-  game: "bg-indigo-500/80 border-indigo-400 text-white",
-  radio: "bg-teal-500/80 border-teal-400 text-white",
-  local: "bg-orange-500/80 border-orange-400 text-white",
-  international: "bg-violet-500/80 border-violet-400 text-white",
-}
+const LIVE_TV_BANNER = "https://images.unsplash.com/photo-1593784991095-a205069470b6?auto=format&fit=crop&w=1600&q=80"
 
-function getCategoryColor(category: string): string {
-  const lower = category.toLowerCase()
-  for (const [key, color] of Object.entries(CATEGORY_COLORS)) {
-    if (lower.includes(key)) return color
-  }
-  return "bg-gray-500/80 border-gray-400 text-white"
-}
-
-export function LiveTVScreen({ onPlayChannel, onBack }: LiveTVScreenProps) {
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
-  const { playlist, setLoadingPlaylist, setPlaylist, playlistError, isLoadingPlaylist } = usePlayerStore()
+export function LiveTVScreen({ onPlayChannel, onBack: _onBack }: LiveTVScreenProps) {
+  const [selectedCategory, setSelectedCategory] = useState<string>("All")
+  const [query, setQuery] = useState("")
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const { playlist, viewMode, appLanguage } = usePlayerStore()
   const { profiles, activeProfileId } = useProfileStore()
   const activeProfile = profiles.find((p) => p.id === activeProfileId)
 
   const channels = playlist?.channels || []
-  
+
   const categories = useMemo(() => {
     const cats = new Set<string>()
-    channels.forEach((ch) => {
-      if (ch.group && ch.group !== "Uncategorized") {
-        cats.add(ch.group)
+    channels.forEach((channel) => {
+      if (channel.group && channel.group !== "Uncategorized") {
+        cats.add(channel.group)
       }
     })
-    return Array.from(cats).sort()
+    return ["All", ...Array.from(cats).sort()]
   }, [channels])
 
   const filteredChannels = useMemo(() => {
-    if (!selectedCategory) return channels
-    return channels.filter((ch) => ch.group === selectedCategory)
-  }, [channels, selectedCategory])
-
-  const featuredChannels = useMemo(() => {
-    return channels.slice(0, 10)
-  }, [channels])
-
-  const groupByCategory = useMemo(() => {
-    const grouped: Record<string, Channel[]> = {}
-    channels.forEach((ch) => {
-      const group = ch.group || "Other"
-      if (!grouped[group]) grouped[group] = []
-      grouped[group].push(ch)
+    const normalized = query.trim().toLowerCase()
+    return channels.filter((channel) => {
+      const matchesCategory = selectedCategory === "All" || channel.group === selectedCategory
+      const value = `${channel.name} ${channel.group} ${channel.tvgName || ""}`.toLowerCase()
+      const matchesQuery = !normalized || value.includes(normalized)
+      return matchesCategory && matchesQuery
     })
-    return grouped
-  }, [channels])
+  }, [channels, query, selectedCategory])
 
   if (!playlist && activeProfile) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary/40" />
-        <p className="text-sm text-foreground/40 mt-2">Loading channels...</p>
+      <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-white/58">
+        Loading channels...
       </div>
     )
   }
@@ -91,136 +57,131 @@ export function LiveTVScreen({ onPlayChannel, onBack }: LiveTVScreenProps) {
   if (!playlist) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-        <Tv className="h-12 w-12 text-foreground/20 mb-4" />
-        <p className="text-sm text-foreground/40">No playlist loaded</p>
-        <p className="text-xs text-foreground/20 mt-1">Add an M3U URL in your profile</p>
+        <Tv className="mb-4 h-12 w-12 text-white/20" />
+        <p className="text-sm text-white/44">No playlist loaded</p>
+        <p className="mt-1 text-xs text-white/26">Add an M3U URL in your profile to populate Live TV.</p>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-1 flex-col pb-28 overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center gap-3 px-5 pt-4 pb-3 safe-area-top">
-        <button onClick={onBack} className="flex h-10 w-10 items-center justify-center rounded-full glass" aria-label="Go back">
-          <ArrowLeft className="h-5 w-5 text-foreground/60" />
-        </button>
-        <h1 className="text-lg font-semibold text-foreground">Live TV</h1>
-        <span className="text-xs text-primary/60 bg-primary/10 px-2 py-0.5 rounded-full">
-          {channels.length} channels
-        </span>
-      </div>
+    <>
+      <div className="relative flex flex-1 flex-col overflow-y-auto pb-32 pt-5 safe-area-top">
+        <div className="screen-sheen" />
 
-      {/* Category filter pills */}
-      {categories.length > 0 && (
-        <div className="px-5 pb-3">
-          <div className="flex gap-2 overflow-x-auto scrollbar-none pb-2">
-            <button
-              onClick={() => setSelectedCategory(null)}
-              className={cn(
-                "shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-all",
-                !selectedCategory
-                  ? "bg-primary/20 border-primary/30 text-primary"
-                  : "glass text-foreground/40 hover:text-foreground/60 border-transparent"
-              )}
-            >
-              All
-            </button>
-            {categories.slice(0, 12).map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat === selectedCategory ? null : cat)}
-                className={cn(
-                  "shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-all",
-                  getCategoryColor(cat),
-                  selectedCategory === cat ? "ring-2 ring-white/50" : "opacity-70 hover:opacity-100"
-                )}
+        <div className="px-5">
+          <div className="relative overflow-hidden rounded-[28px] bg-[#0a111d]">
+            <div className="relative aspect-[2.1]">
+              <Image src={LIVE_TV_BANNER} alt="Watching TV on a couch" fill className="object-cover" unoptimized />
+              <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(4,10,18,0.12),rgba(4,10,18,0.18)_35%,rgba(4,10,18,0.92)_100%)]" />
+              <div className="absolute inset-x-0 bottom-0 p-4">
+                <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-black/24 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.24em] text-white/78">
+                  <Radio className="h-3 w-3" />
+                  Live TV
+                </div>
+                <h1 className="text-[28px] font-semibold tracking-[-0.05em] text-white">Live TV</h1>
+                <p className="mt-1 max-w-[15rem] text-xs leading-5 text-white/62">Browse loaded channels with a reveal sidebar and quick search.</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-[24px] bg-black/26 p-4 backdrop-blur-sm">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.24em] text-white/76">
+                  <Radio className="h-3.5 w-3.5" />
+                  Live Grid
+                </div>
+                <p className="max-w-[16rem] text-xs leading-5 text-white/56">All loaded M3U channels with mobile-sized cards.</p>
+              </div>
+
+              <GlassIconButton
+                onClick={() => setDrawerOpen(true)}
+                className="h-11 w-11 rounded-[18px] text-white"
+                aria-label="Open Live TV categories"
               >
-                {cat}
-              </button>
-            ))}
+                <Filter className="h-5 w-5" />
+              </GlassIconButton>
+            </div>
+
+            <div className="mt-4 flex items-center gap-3 rounded-[20px] border border-white/8 bg-white/[0.04] px-3.5 py-2.5">
+              <Search className="h-4 w-4 text-white/40" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t(appLanguage, "searchChannelsPlaceholder")}
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-white placeholder:text-white/32 focus:outline-none"
+              />
+              <span className="text-[10px] uppercase tracking-[0.18em] text-white/34">{filteredChannels.length}</span>
+            </div>
           </div>
         </div>
-      )}
 
-      {/* Featured channels horizontal scroll */}
-      {featuredChannels.length > 0 && !selectedCategory && (
-        <div className="pb-4">
-          <h3 className="text-xs uppercase tracking-wider text-foreground/30 font-medium px-5 mb-3">Featured</h3>
-          <div className="flex gap-3 overflow-x-auto scrollbar-none px-5 pb-2">
-            {featuredChannels.map((channel) => (
-              <button
-                key={channel.id}
-                onClick={() => onPlayChannel(channel)}
-                className="shrink-0 w-40 group"
-              >
-                <div className="aspect-video rounded-xl overflow-hidden bg-card border border-white/5 relative">
-                  {channel.logo ? (
-                    <img src={channel.logo} alt={channel.name} className="w-full h-full object-contain p-3" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Tv className="h-8 w-8 text-foreground/20" />
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <div className="w-10 h-10 rounded-full bg-primary/80 flex items-center justify-center">
-                      <Tv className="h-5 w-5 text-white" />
+        <div className="px-5 pt-6">
+          {filteredChannels.length === 0 ? (
+            <GlassCard className="rounded-[28px] px-5 py-8 text-center text-sm text-white/54">No channels match this filter.</GlassCard>
+          ) : (
+            <div className={viewMode === "grid" ? "grid grid-cols-2 gap-2.5" : "flex flex-col gap-2.5"}>
+              {filteredChannels.map((channel) => (
+                <button
+                  key={channel.id}
+                  onClick={() => onPlayChannel(channel)}
+                  className={viewMode === "grid" ? "flex items-center gap-3 rounded-[22px] bg-black/28 px-3 py-3 text-left transition-transform duration-200 active:scale-[0.98]" : "flex items-center gap-3 rounded-[24px] bg-black/28 px-3.5 py-3.5 text-left transition-transform duration-200 active:scale-[0.98]"}
+                >
+                  <div className={viewMode === "grid" ? "flex h-12 w-12 items-center justify-center overflow-hidden rounded-[16px] bg-white/6" : "flex h-14 w-14 items-center justify-center overflow-hidden rounded-[18px] bg-white/6"}>
+                    {channel.logo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={channel.logo} alt={channel.name} className="h-9 w-9 object-contain" crossOrigin="anonymous" />
+                    ) : (
+                      <Tv className="h-4.5 w-4.5 text-white/30" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className={viewMode === "grid" ? "truncate text-[13px] font-semibold text-white" : "truncate text-sm font-semibold text-white"}>{channel.name}</div>
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <span className={channel.streamStatus === "offline" ? "h-1.5 w-1.5 rounded-full bg-zinc-500" : channel.streamStatus === "live" ? "h-1.5 w-1.5 rounded-full bg-emerald-400" : "h-1.5 w-1.5 rounded-full bg-amber-300"} />
+                      <div className="truncate text-[10px] uppercase tracking-[0.16em] text-white/38">{channel.group || "Uncategorized"}</div>
                     </div>
                   </div>
-                  {channel.group && channel.group !== "Uncategorized" && (
-                    <span className={cn("absolute top-2 left-2 px-2 py-0.5 rounded text-[9px] font-medium", getCategoryColor(channel.group))}>
-                      {channel.group}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-foreground/70 mt-2 truncate text-left">{channel.name}</p>
-              </button>
-            ))}
-          </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      )}
-
-      {/* All channels / filtered */}
-      <div className="flex-1 overflow-y-auto px-5">
-        <h3 className="text-xs uppercase tracking-wider text-foreground/30 font-medium sticky top-0 py-2 bg-background/80 backdrop-blur-sm -mx-5 px-5 mb-2">
-          {selectedCategory || "All Channels"}
-        </h3>
-        
-        {filteredChannels.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12">
-            <Radio className="h-10 w-10 text-foreground/20 mb-3" />
-            <p className="text-sm text-foreground/40">No channels found</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 pb-4">
-            {filteredChannels.map((channel) => (
-              <button
-                key={channel.id}
-                onClick={() => onPlayChannel(channel)}
-                className="flex items-center gap-3 p-3 rounded-xl glass hover:bg-white/[0.06] transition-all text-left"
-              >
-                <div className="w-12 h-12 rounded-lg overflow-hidden bg-card shrink-0 relative">
-                  {channel.logo ? (
-                    <img src={channel.logo} alt={channel.name} className="w-full h-full object-contain p-1" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Tv className="h-5 w-5 text-foreground/30" />
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-foreground truncate">{channel.name}</p>
-                  {channel.group && channel.group !== "Uncategorized" && (
-                    <span className={cn("inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-medium", getCategoryColor(channel.group))}>
-                      {channel.group}
-                    </span>
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
-    </div>
+
+      <div className={drawerOpen ? "fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" : "pointer-events-none fixed inset-0 z-40 bg-transparent"} onClick={() => setDrawerOpen(false)} />
+
+      <GlassSidebarSheet open={drawerOpen} className="safe-area-top safe-area-bottom w-[82%] max-w-[300px] overflow-y-auto p-4">
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <div className="text-[11px] uppercase tracking-[0.28em] text-white/38">Reveal</div>
+            <h2 className="mt-2 text-[24px] font-semibold tracking-[-0.05em] text-white">Categories</h2>
+          </div>
+          <GlassChip onClick={() => setDrawerOpen(false)} className="px-3 py-2 text-xs">Close</GlassChip>
+        </div>
+
+        <div className="space-y-2 overflow-y-auto pb-6">
+          {categories.map((category) => {
+            const active = selectedCategory === category
+            const count = category === "All" ? channels.length : channels.filter((channel) => channel.group === category).length
+
+            return (
+              <button
+                key={category}
+                onClick={() => {
+                  setSelectedCategory(category)
+                  setDrawerOpen(false)
+                }}
+                className={active ? "flex w-full items-center justify-between rounded-[20px] bg-white/[0.08] px-3.5 py-3 text-left text-white" : "flex w-full items-center justify-between rounded-[20px] bg-black/20 px-3.5 py-3 text-left text-white/74"}
+              >
+                <span className="text-[13px] font-semibold">{category}</span>
+                <span className="rounded-full bg-black/20 px-2.5 py-1 text-[10px] uppercase tracking-[0.16em] text-white/54">{count}</span>
+              </button>
+            )
+          })}
+        </div>
+      </GlassSidebarSheet>
+    </>
   )
 }

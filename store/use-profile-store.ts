@@ -1,18 +1,86 @@
 import { create } from "zustand"
 
+export interface PlaylistSource {
+  id: string
+  name: string
+  url: string
+}
+
 export interface Profile {
   id: string
   name: string
   type: "m3u" | "xtream"
-  // M3U
+  playlists?: PlaylistSource[]
   m3uUrl?: string
-  // Xtream
+  epgUrl?: string
   server?: string
   username?: string
   password?: string
-  // Meta
   createdAt: number
   lastUsed: number
+}
+
+const STORAGE_KEY = "spacetv_profiles"
+const ACTIVE_PROFILE_KEY = "spacetv_active_profile"
+
+function createPlaylistSource(url: string, name?: string, id?: string): PlaylistSource {
+  return {
+    id: id || `playlist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    name: name || `Playlist ${new Date().toLocaleDateString()}`,
+    url,
+  }
+}
+
+function normalizeProfile(profile: Profile): Profile {
+  const playlists = profile.playlists && profile.playlists.length > 0
+    ? profile.playlists
+        .filter((playlist) => playlist.url?.trim())
+        .map((playlist) => ({
+          id: playlist.id || `playlist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: playlist.name || "Playlist",
+          url: playlist.url.trim(),
+        }))
+    : profile.m3uUrl?.trim()
+      ? [createPlaylistSource(profile.m3uUrl.trim(), profile.name)]
+      : []
+
+  return {
+    ...profile,
+    playlists,
+    m3uUrl: playlists[0]?.url,
+    epgUrl: profile.epgUrl || "",
+  }
+}
+
+function loadFromStorage(): { profiles: Profile[]; activeProfileId: string | null } {
+  if (typeof window === "undefined") return { profiles: [], activeProfileId: null }
+
+  try {
+    const profilesJson = localStorage.getItem(STORAGE_KEY)
+    const activeId = localStorage.getItem(ACTIVE_PROFILE_KEY)
+    const parsedProfiles = profilesJson ? (JSON.parse(profilesJson) as Profile[]) : []
+    return {
+      profiles: parsedProfiles.map(normalizeProfile),
+      activeProfileId: activeId,
+    }
+  } catch {
+    return { profiles: [], activeProfileId: null }
+  }
+}
+
+function saveToStorage(profiles: Profile[], activeProfileId: string | null) {
+  if (typeof window === "undefined") return
+
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profiles.map(normalizeProfile)))
+    if (activeProfileId) {
+      localStorage.setItem(ACTIVE_PROFILE_KEY, activeProfileId)
+    } else {
+      localStorage.removeItem(ACTIVE_PROFILE_KEY)
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 interface ProfileState {
@@ -22,28 +90,111 @@ interface ProfileState {
   removeProfile: (id: string) => void
   setActiveProfile: (id: string) => void
   getActiveProfile: () => Profile | undefined
+  updateProfile: (id: string, updates: Partial<Profile>) => void
+  addPlaylistToProfile: (profileId: string, playlist: { name?: string; url: string }) => void
+  removePlaylistFromProfile: (profileId: string, playlistId: string) => void
+  updateProfileEpg: (profileId: string, epgUrl: string) => void
 }
 
-export const useProfileStore = create<ProfileState>((set, get) => ({
-  profiles: [],
-  activeProfileId: null,
+export function getProfilePlaylists(profile?: Profile | null) {
+  if (!profile) return []
+  if (profile.playlists && profile.playlists.length > 0) return profile.playlists
+  if (profile.m3uUrl?.trim()) return [createPlaylistSource(profile.m3uUrl.trim(), profile.name, `${profile.id}-legacy`)]
+  return []
+}
 
-  addProfile: (profile) =>
-    set((state) => ({
-      profiles: [...state.profiles, profile],
-      activeProfileId: profile.id,
-    })),
+export const useProfileStore = create<ProfileState>((set, get) => {
+  const stored = loadFromStorage()
 
-  removeProfile: (id) =>
-    set((state) => ({
-      profiles: state.profiles.filter((p) => p.id !== id),
-      activeProfileId: state.activeProfileId === id ? null : state.activeProfileId,
-    })),
+  return {
+    profiles: stored.profiles,
+    activeProfileId: stored.activeProfileId,
 
-  setActiveProfile: (id) => set({ activeProfileId: id }),
+    addProfile: (profile) =>
+      set((state) => {
+        const normalized = normalizeProfile(profile)
+        const newProfiles = [...state.profiles, normalized]
+        saveToStorage(newProfiles, normalized.id)
+        return { profiles: newProfiles, activeProfileId: normalized.id }
+      }),
 
-  getActiveProfile: () => {
-    const state = get()
-    return state.profiles.find((p) => p.id === state.activeProfileId)
-  },
-}))
+    removeProfile: (id) =>
+      set((state) => {
+        const newProfiles = state.profiles.filter((profile) => profile.id !== id)
+        const newActiveId = state.activeProfileId === id ? (newProfiles[0]?.id || null) : state.activeProfileId
+        saveToStorage(newProfiles, newActiveId)
+        return { profiles: newProfiles, activeProfileId: newActiveId }
+      }),
+
+    setActiveProfile: (id) => {
+      set((state) => {
+        saveToStorage(state.profiles, id)
+        return { activeProfileId: id }
+      })
+    },
+
+    getActiveProfile: () => {
+      const state = get()
+      return state.profiles.find((profile) => profile.id === state.activeProfileId)
+    },
+
+    updateProfile: (id, updates) =>
+      set((state) => {
+        const newProfiles = state.profiles.map((profile) =>
+          profile.id === id ? normalizeProfile({ ...profile, ...updates }) : profile,
+        )
+        saveToStorage(newProfiles, state.activeProfileId)
+        return { profiles: newProfiles }
+      }),
+
+    addPlaylistToProfile: (profileId, playlist) =>
+      set((state) => {
+        const newProfiles = state.profiles.map((profile) => {
+          if (profile.id !== profileId) return profile
+
+          const nextPlaylists = [
+            ...getProfilePlaylists(profile),
+            createPlaylistSource(playlist.url.trim(), playlist.name || `Playlist ${getProfilePlaylists(profile).length + 1}`),
+          ]
+
+          return normalizeProfile({
+            ...profile,
+            playlists: nextPlaylists,
+            lastUsed: Date.now(),
+          })
+        })
+
+        saveToStorage(newProfiles, state.activeProfileId)
+        return { profiles: newProfiles }
+      }),
+
+    removePlaylistFromProfile: (profileId, playlistId) =>
+      set((state) => {
+        const newProfiles = state.profiles.map((profile) => {
+          if (profile.id !== profileId) return profile
+
+          const nextPlaylists = getProfilePlaylists(profile).filter((playlist) => playlist.id !== playlistId)
+          return normalizeProfile({
+            ...profile,
+            playlists: nextPlaylists,
+            m3uUrl: nextPlaylists[0]?.url,
+            lastUsed: Date.now(),
+          })
+        })
+
+        saveToStorage(newProfiles, state.activeProfileId)
+        return { profiles: newProfiles }
+      }),
+
+    updateProfileEpg: (profileId, epgUrl) =>
+      set((state) => {
+        const newProfiles = state.profiles.map((profile) =>
+          profile.id === profileId
+            ? normalizeProfile({ ...profile, epgUrl: epgUrl.trim(), lastUsed: Date.now() })
+            : profile,
+        )
+        saveToStorage(newProfiles, state.activeProfileId)
+        return { profiles: newProfiles }
+      }),
+  }
+})

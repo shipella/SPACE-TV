@@ -87,6 +87,10 @@ export interface TMDBDetail {
   created_by?: { id: number; name: string }[]
 }
 
+export interface TMDBExternalIds {
+  imdb_id?: string
+}
+
 export interface TMDBSearchResult {
   page: number
   total_results: number
@@ -129,18 +133,22 @@ export async function getTVDetails(id: number): Promise<TMDBDetail> {
   return tmdbFetch<TMDBDetail>(`/tv/${id}`, { append_to_response: "credits,videos" })
 }
 
-export async function getPopularMovies(): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<{ results: TMDBMovie[] }>("/movie/popular")
+export async function getTVExternalIds(id: number): Promise<TMDBExternalIds> {
+  return tmdbFetch<TMDBExternalIds>(`/tv/${id}/external_ids`)
+}
+
+export async function getPopularMovies(page: number = 1): Promise<TMDBMovie[]> {
+  const data = await tmdbFetch<{ results: TMDBMovie[] }>("/movie/popular", { page: String(page) })
   return data.results
 }
 
-export async function getPopularTV(): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<{ results: TMDBMovie[] }>("/tv/popular")
+export async function getPopularTV(page: number = 1): Promise<TMDBMovie[]> {
+  const data = await tmdbFetch<{ results: TMDBMovie[] }>("/tv/popular", { page: String(page) })
   return data.results
 }
 
-export async function getNowPlayingMovies(): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<{ results: TMDBMovie[] }>("/movie/now_playing")
+export async function getNowPlayingMovies(page: number = 1): Promise<TMDBMovie[]> {
+  const data = await tmdbFetch<{ results: TMDBMovie[] }>("/movie/now_playing", { page: String(page) })
   return data.results
 }
 

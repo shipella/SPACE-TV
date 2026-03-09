@@ -7,6 +7,9 @@ export interface Channel {
   tvgId?: string
   tvgName?: string
   isLive?: boolean
+  playlistId?: string
+  playlistName?: string
+  streamStatus?: "checking" | "live" | "offline"
 }
 
 export interface ParsedPlaylist {
@@ -14,7 +17,7 @@ export interface ParsedPlaylist {
   groups: string[]
 }
 
-export function parseM3U(content: string): ParsedPlaylist {
+export function parseM3U(content: string, options?: { playlistId?: string; playlistName?: string }): ParsedPlaylist {
   const lines = content.split("\n").map((l) => l.trim())
   const channels: Channel[] = []
   const groupSet = new Set<string>()
@@ -65,6 +68,9 @@ export function parseM3U(content: string): ParsedPlaylist {
           tvgId: tvgIdMatch?.[1] || undefined,
           tvgName: tvgNameMatch?.[1] || undefined,
           isLive: true,
+          playlistId: options?.playlistId,
+          playlistName: options?.playlistName,
+          streamStatus: "checking",
         })
       }
     }
@@ -85,4 +91,24 @@ export async function fetchAndParseM3U(url: string): Promise<ParsedPlaylist> {
   }
   const text = await response.text()
   return parseM3U(text)
+}
+
+export function mergeParsedPlaylists(playlists: ParsedPlaylist[]): ParsedPlaylist {
+  const groups = new Set<string>()
+  const channels = new Map<string, Channel>()
+
+  playlists.forEach((playlist) => {
+    playlist.groups.forEach((group) => groups.add(group))
+    playlist.channels.forEach((channel) => {
+      const key = `${channel.name.toLowerCase()}::${channel.url}`
+      if (!channels.has(key)) {
+        channels.set(key, channel)
+      }
+    })
+  })
+
+  return {
+    channels: Array.from(channels.values()),
+    groups: Array.from(groups).sort(),
+  }
 }

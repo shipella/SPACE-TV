@@ -2,6 +2,7 @@
   "appId": "com.spacetv.app",
   "appName": "SPACE TV",
   "webDir": "out",
+  "backgroundColor": "#00000000",
   "bundledWebRuntime": false,
   "android": {
     "allowMixedContent": true,
