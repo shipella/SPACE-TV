@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react"
 import { GlassCard } from "@/components/ui/glass-card"
-import { GlassButton, GlassInput, GlassSettingsRow, GlassToggle } from "@/components/ui/liquid-glass"
+import { GlassButton, GlassInput, GlassModal, GlassSettingsRow, GlassToggle } from "@/components/ui/liquid-glass"
 import { t } from "@/lib/app-language"
 import { tagPlaylistHealth } from "@/lib/iptv-health"
 import { clearWatchHistory } from "@/lib/user-data"
-import { ArrowLeft, ChevronRight, LayoutGrid, List, Loader2, LogOut, Plus, RefreshCw, Trash2, Tv2 } from "lucide-react"
+import { ArrowLeft, Bell, ChevronRight, Info, LayoutGrid, List, Loader2, LogOut, Plus, RefreshCw, Trash2, Tv2 } from "lucide-react"
 import { loadProfilePlaylists } from "@/lib/profile-playlists"
 import { getProfilePlaylists, useProfileStore, type Profile, type PlaylistSource } from "@/store/use-profile-store"
 import { usePlayerStore } from "@/store/use-player-store"
@@ -84,6 +84,8 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
     setAutoCaptionLanguage,
     appLanguage,
     setAppLanguage,
+    notifyReleaseAlerts,
+    setNotifyReleaseAlerts,
     setPlaylist,
     setLoadingPlaylist,
     setPlaylistError,
@@ -98,6 +100,7 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
   const [epgInput, setEpgInput] = useState(profile?.epgUrl || "")
   const [isReloading, setIsReloading] = useState(false)
   const [isSavingPlaylist, setIsSavingPlaylist] = useState(false)
+  const [showAboutDialog, setShowAboutDialog] = useState(false)
 
   const handleLogout = () => {
     clearState()
@@ -218,6 +221,30 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
     await clearWatchHistory()
   }
 
+  const handleToggleNotifications = async () => {
+    if (!notifyReleaseAlerts) {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        const permission = await Notification.requestPermission()
+        if (permission !== "granted") {
+          setNotifyReleaseAlerts(false)
+          return
+        }
+
+        try {
+          new Notification("SpaceTV alerts enabled", {
+            body: "You will receive favorite and new release alerts when available.",
+          })
+        } catch {
+          // ignore unsupported notification display
+        }
+      }
+      setNotifyReleaseAlerts(true)
+      return
+    }
+
+    setNotifyReleaseAlerts(false)
+  }
+
   const settingsGroups: SettingsGroup[] = [
     {
       title: "Playback",
@@ -267,6 +294,13 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
           label: "M3U Profile",
           onClick: onOpenProfile,
           subtitle: profile?.name || `${profiles.length} profile(s)`,
+          chevron: true,
+        },
+        {
+          icon: Info,
+          label: "About Us",
+          onClick: () => setShowAboutDialog(true),
+          subtitle: "Meet the creator of SpaceTV",
           chevron: true,
         },
       ],
@@ -419,6 +453,7 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
 
           <ToggleRow label="Stream reconnect" enabled={streamReconnectEnabled} onToggle={() => setStreamReconnectEnabled(!streamReconnectEnabled)} subtitle="Retry IPTV streams automatically after network errors." />
           <ToggleRow label="Auto-play next episode" enabled={autoNextEpisodeEnabled} onToggle={() => setAutoNextEpisodeEnabled(!autoNextEpisodeEnabled)} subtitle="Use queued next episodes when available." />
+          <ToggleRow label="Notify favorite / new releases" enabled={notifyReleaseAlerts} onToggle={() => void handleToggleNotifications()} subtitle="Request Android/browser notification permission for favorites and fresh releases." />
         </GlassCard>
 
         <GlassCard intensity="medium" className="space-y-5 p-4">
@@ -501,6 +536,20 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
           <span className="text-[10px] text-foreground/10">Version 1.4.0</span>
         </div>
       </div>
+
+      <GlassModal open={showAboutDialog} onClose={() => setShowAboutDialog(false)} className="max-w-lg rounded-[32px] p-0">
+        <div className="px-6 py-6">
+          <div className="mb-2 text-[11px] uppercase tracking-[0.24em] text-white/38">About Us</div>
+          <p className="text-base leading-7 text-white/86">
+            My name is Brian Shipella from Tanzania. big fan of entertainment & movies ! welcome to my first app, there is a saying that "Be ashamed to die until you have won some victory for humanity." this is SpaceTV and app dedicated to your personal space and relaxation
+          </p>
+          <div className="mt-6 flex justify-end">
+            <GlassButton onClick={() => setShowAboutDialog(false)} variant="primary" className="px-5 py-2.5">
+              Close
+            </GlassButton>
+          </div>
+        </div>
+      </GlassModal>
     </div>
   )
 }

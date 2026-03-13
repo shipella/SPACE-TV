@@ -1,9 +1,10 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { AnimatePresence, motion } from "framer-motion"
 import Image from "next/image"
-import { Filter, Radio, Search, Tv } from "lucide-react"
-import { GlassCard, GlassChip, GlassIconButton, GlassSidebarSheet } from "@/components/ui/liquid-glass"
+import { Filter, Radio, Search, SlidersHorizontal, Tag, Tv, X } from "lucide-react"
+import { GlassButton, GlassCard, GlassChip, GlassIconButton } from "@/components/ui/liquid-glass"
 import { t } from "@/lib/app-language"
 import { usePlayerStore } from "@/store/use-player-store"
 import { useProfileStore } from "@/store/use-profile-store"
@@ -14,44 +15,116 @@ interface LiveTVScreenProps {
   onBack: () => void
 }
 
+type SortMode = "live-first" | "name-asc" | "name-desc"
+
+interface TagPreset {
+  id: string
+  label: string
+  keywords: string[]
+}
+
 const LIVE_TV_BANNER = "https://images.unsplash.com/photo-1593784991095-a205069470b6?auto=format&fit=crop&w=1600&q=80"
+
+const TAG_PRESETS: TagPreset[] = [
+  { id: "all", label: "All tags", keywords: [] },
+  { id: "movies", label: "Movies", keywords: ["movie", "cinema", "film", "vod"] },
+  { id: "cooking", label: "Cooking", keywords: ["cook", "food", "kitchen", "chef"] },
+  { id: "entertainment", label: "Entertainment", keywords: ["entertain", "variety", "show", "music", "reality", "comedy"] },
+  { id: "sports", label: "Sports", keywords: ["sport", "football", "soccer", "nba", "nfl", "cricket", "tennis", "ufc", "f1"] },
+  { id: "news", label: "News", keywords: ["news", "cnn", "bbc", "al jazeera", "headline"] },
+  { id: "new", label: "New", keywords: ["new", "latest", "premiere"] },
+  { id: "anime", label: "Anime", keywords: ["anime"] },
+  { id: "kids", label: "Kids / Cartoons", keywords: ["kids", "cartoon", "toon", "nick", "disney", "junior"] },
+]
+
+const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
+  { id: "live-first", label: "Live first" },
+  { id: "name-asc", label: "A-Z" },
+  { id: "name-desc", label: "Z-A" },
+]
+
+function getChannelSearchValue(channel: Channel) {
+  return `${channel.name} ${channel.group || ""} ${channel.tvgName || ""}`.toLowerCase()
+}
+
+function channelMatchesTag(channel: Channel, tagId: string) {
+  if (tagId === "all") return true
+  const preset = TAG_PRESETS.find((tag) => tag.id === tagId)
+  if (!preset) return true
+
+  const value = getChannelSearchValue(channel)
+  return preset.keywords.some((keyword) => value.includes(keyword))
+}
+
+function getLivePriority(channel: Channel) {
+  if (channel.streamStatus === "live") return 0
+  if (channel.streamStatus === "checking") return 1
+  return 2
+}
 
 export function LiveTVScreen({ onPlayChannel, onBack: _onBack }: LiveTVScreenProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>("All")
+  const [selectedTag, setSelectedTag] = useState<string>("all")
+  const [sortMode, setSortMode] = useState<SortMode>("live-first")
   const [query, setQuery] = useState("")
   const [drawerOpen, setDrawerOpen] = useState(false)
+
   const { playlist, viewMode, appLanguage } = usePlayerStore()
   const { profiles, activeProfileId } = useProfileStore()
-  const activeProfile = profiles.find((p) => p.id === activeProfileId)
+  const activeProfile = profiles.find((profile) => profile.id === activeProfileId)
 
   const channels = playlist?.channels || []
 
   const categories = useMemo(() => {
-    const cats = new Set<string>()
+    const groups = new Set<string>()
     channels.forEach((channel) => {
       if (channel.group && channel.group !== "Uncategorized") {
-        cats.add(channel.group)
+        groups.add(channel.group)
       }
     })
-    return ["All", ...Array.from(cats).sort()]
+    return ["All", ...Array.from(groups).sort((left, right) => left.localeCompare(right))]
+  }, [channels])
+
+  const visibleTags = useMemo(() => {
+    return TAG_PRESETS.filter((tag) => tag.id === "all" || channels.some((channel) => channelMatchesTag(channel, tag.id)))
   }, [channels])
 
   const filteredChannels = useMemo(() => {
-    const normalized = query.trim().toLowerCase()
-    return channels.filter((channel) => {
+    const normalizedQuery = query.trim().toLowerCase()
+    const nextChannels = channels.filter((channel) => {
       const matchesCategory = selectedCategory === "All" || channel.group === selectedCategory
-      const value = `${channel.name} ${channel.group} ${channel.tvgName || ""}`.toLowerCase()
-      const matchesQuery = !normalized || value.includes(normalized)
-      return matchesCategory && matchesQuery
+      const matchesTag = channelMatchesTag(channel, selectedTag)
+      const matchesQuery = !normalizedQuery || getChannelSearchValue(channel).includes(normalizedQuery)
+      return matchesCategory && matchesTag && matchesQuery
     })
-  }, [channels, query, selectedCategory])
+
+    return [...nextChannels].sort((left, right) => {
+      if (sortMode === "name-asc") {
+        return left.name.localeCompare(right.name)
+      }
+      if (sortMode === "name-desc") {
+        return right.name.localeCompare(left.name)
+      }
+
+      const liveDelta = getLivePriority(left) - getLivePriority(right)
+      if (liveDelta !== 0) return liveDelta
+      return left.name.localeCompare(right.name)
+    })
+  }, [channels, query, selectedCategory, selectedTag, sortMode])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [drawerOpen])
 
   if (!playlist && activeProfile) {
-    return (
-      <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-white/58">
-        Loading channels...
-      </div>
-    )
+    return <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-white/58">Loading channels...</div>
   }
 
   if (!playlist) {
@@ -80,7 +153,7 @@ export function LiveTVScreen({ onPlayChannel, onBack: _onBack }: LiveTVScreenPro
                   Live TV
                 </div>
                 <h1 className="text-[28px] font-semibold tracking-[-0.05em] text-white">Live TV</h1>
-                <p className="mt-1 max-w-[15rem] text-xs leading-5 text-white/62">Browse loaded channels with a reveal sidebar and quick search.</p>
+                <p className="mt-1 max-w-[16rem] text-xs leading-5 text-white/62">Browse channels, open the filter sidebar, and sort by tags like movies, sports, anime, and kids.</p>
               </div>
             </div>
           </div>
@@ -89,16 +162,16 @@ export function LiveTVScreen({ onPlayChannel, onBack: _onBack }: LiveTVScreenPro
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.24em] text-white/76">
-                  <Radio className="h-3.5 w-3.5" />
-                  Live Grid
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Filters ready
                 </div>
-                <p className="max-w-[16rem] text-xs leading-5 text-white/56">All loaded M3U channels with mobile-sized cards.</p>
+                <p className="max-w-[16rem] text-xs leading-5 text-white/56">Filter by playlist group, tag, and channel status from the right-side drawer.</p>
               </div>
 
               <GlassIconButton
                 onClick={() => setDrawerOpen(true)}
                 className="h-11 w-11 rounded-[18px] text-white"
-                aria-label="Open Live TV categories"
+                aria-label="Open Live TV filters"
               >
                 <Filter className="h-5 w-5" />
               </GlassIconButton>
@@ -113,6 +186,18 @@ export function LiveTVScreen({ onPlayChannel, onBack: _onBack }: LiveTVScreenPro
                 className="min-w-0 flex-1 bg-transparent text-[13px] text-white placeholder:text-white/32 focus:outline-none"
               />
               <span className="text-[10px] uppercase tracking-[0.18em] text-white/34">{filteredChannels.length}</span>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <GlassChip active className="px-3 py-2 text-xs">
+                {selectedCategory === "All" ? "All categories" : selectedCategory}
+              </GlassChip>
+              {selectedTag !== "all" && (
+                <GlassChip active className="px-3 py-2 text-xs">
+                  {visibleTags.find((tag) => tag.id === selectedTag)?.label || selectedTag}
+                </GlassChip>
+              )}
+              <GlassChip className="px-3 py-2 text-xs">{SORT_OPTIONS.find((option) => option.id === sortMode)?.label}</GlassChip>
             </div>
           </div>
         </div>
@@ -150,38 +235,123 @@ export function LiveTVScreen({ onPlayChannel, onBack: _onBack }: LiveTVScreenPro
         </div>
       </div>
 
-      <div className={drawerOpen ? "fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" : "pointer-events-none fixed inset-0 z-40 bg-transparent"} onClick={() => setDrawerOpen(false)} />
+      <AnimatePresence>
+        {drawerOpen && (
+          <>
+            <motion.button
+              type="button"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 bg-black/54 backdrop-blur-[2px]"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close filter sidebar"
+            />
 
-      <GlassSidebarSheet open={drawerOpen} className="safe-area-top safe-area-bottom w-[82%] max-w-[300px] overflow-y-auto p-4">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] uppercase tracking-[0.28em] text-white/38">Reveal</div>
-            <h2 className="mt-2 text-[24px] font-semibold tracking-[-0.05em] text-white">Categories</h2>
-          </div>
-          <GlassChip onClick={() => setDrawerOpen(false)} className="px-3 py-2 text-xs">Close</GlassChip>
-        </div>
+            <motion.aside
+              initial={{ x: "100%", opacity: 0.92 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: "100%", opacity: 0.92 }}
+              transition={{ type: "spring", stiffness: 220, damping: 26 }}
+              className="fixed inset-y-0 right-0 z-[60] w-[86%] max-w-[360px] overflow-hidden rounded-l-[34px] border-l border-white/10 bg-[#07111d]/92 p-5 backdrop-blur-2xl"
+            >
+              <div className="flex h-full flex-col overflow-hidden">
+              <div className="mb-6 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] uppercase tracking-[0.28em] text-white/38">Reveal</div>
+                  <h2 className="mt-2 text-[24px] font-semibold tracking-[-0.05em] text-white">Channel filters</h2>
+                </div>
+                <GlassIconButton onClick={() => setDrawerOpen(false)} size="sm" className="h-10 w-10 text-white/82">
+                  <X className="h-5 w-5" />
+                </GlassIconButton>
+              </div>
 
-        <div className="space-y-2 overflow-y-auto pb-6">
-          {categories.map((category) => {
-            const active = selectedCategory === category
-            const count = category === "All" ? channels.length : channels.filter((channel) => channel.group === category).length
+              <div className="flex-1 overflow-y-auto pr-1">
 
-            return (
-              <button
-                key={category}
-                onClick={() => {
-                  setSelectedCategory(category)
-                  setDrawerOpen(false)
-                }}
-                className={active ? "flex w-full items-center justify-between rounded-[20px] bg-white/[0.08] px-3.5 py-3 text-left text-white" : "flex w-full items-center justify-between rounded-[20px] bg-black/20 px-3.5 py-3 text-left text-white/74"}
-              >
-                <span className="text-[13px] font-semibold">{category}</span>
-                <span className="rounded-full bg-black/20 px-2.5 py-1 text-[10px] uppercase tracking-[0.16em] text-white/54">{count}</span>
-              </button>
-            )
-          })}
-        </div>
-      </GlassSidebarSheet>
+              <GlassCard className="rounded-[28px] p-4" intensity="strong">
+                <div className="mb-3 flex items-center gap-2 text-sm text-white/72">
+                  <SlidersHorizontal className="h-4 w-4" />
+                  Sort channels
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {SORT_OPTIONS.map((option) => (
+                    <GlassButton
+                      key={option.id}
+                      onClick={() => setSortMode(option.id)}
+                      variant={sortMode === option.id ? "primary" : "ghost"}
+                      className="px-4 py-2 text-sm"
+                    >
+                      {option.label}
+                    </GlassButton>
+                  ))}
+                </div>
+              </GlassCard>
+
+              <GlassCard className="mt-4 rounded-[28px] p-4" intensity="strong">
+                <div className="mb-3 flex items-center gap-2 text-sm text-white/72">
+                  <Tag className="h-4 w-4" />
+                  Tags
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {visibleTags.map((tag) => (
+                    <GlassButton
+                      key={tag.id}
+                      onClick={() => setSelectedTag(tag.id)}
+                      variant={selectedTag === tag.id ? "primary" : "ghost"}
+                      className="px-4 py-2 text-sm"
+                    >
+                      {tag.label}
+                    </GlassButton>
+                  ))}
+                </div>
+              </GlassCard>
+
+              <GlassCard className="mt-4 rounded-[28px] p-4" intensity="strong">
+                <div className="mb-3 text-sm text-white/72">Playlist categories</div>
+                <div className="space-y-2 pb-2">
+                  {categories.map((category) => {
+                    const active = selectedCategory === category
+                    const count = category === "All"
+                      ? channels.length
+                      : channels.filter((channel) => channel.group === category).length
+
+                    return (
+                      <button
+                        key={category}
+                        onClick={() => setSelectedCategory(category)}
+                        className={active ? "flex w-full items-center justify-between rounded-[20px] bg-white/[0.08] px-3.5 py-3 text-left text-white" : "flex w-full items-center justify-between rounded-[20px] bg-black/20 px-3.5 py-3 text-left text-white/74"}
+                      >
+                        <span className="text-[13px] font-semibold">{category}</span>
+                        <span className="rounded-full bg-black/20 px-2.5 py-1 text-[10px] uppercase tracking-[0.16em] text-white/54">{count}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </GlassCard>
+
+              <div className="mt-5 flex gap-3 pb-6">
+                <GlassButton
+                  onClick={() => {
+                    setSelectedCategory("All")
+                    setSelectedTag("all")
+                    setSortMode("live-first")
+                    setQuery("")
+                  }}
+                  variant="ghost"
+                  className="flex-1"
+                >
+                  Reset
+                </GlassButton>
+                <GlassButton onClick={() => setDrawerOpen(false)} variant="primary" className="flex-1">
+                  Done
+                </GlassButton>
+              </div>
+              </div>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
     </>
   )
 }

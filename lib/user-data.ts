@@ -2,6 +2,31 @@ import { supabase, type WatchHistory, type Favorite, type WatchPartyRoom } from 
 
 const ANONYMOUS_USER_ID = "anonymous"
 
+function getFavoritesStorageKey(userId: string) {
+  return `spacetv:favorites:${userId}`
+}
+
+function readLocalFavorites(userId: string): Favorite[] {
+  if (typeof window === "undefined") return []
+
+  try {
+    const raw = localStorage.getItem(getFavoritesStorageKey(userId))
+    return raw ? JSON.parse(raw) as Favorite[] : []
+  } catch {
+    return []
+  }
+}
+
+function writeLocalFavorites(userId: string, favorites: Favorite[]) {
+  if (typeof window === "undefined") return
+
+  try {
+    localStorage.setItem(getFavoritesStorageKey(userId), JSON.stringify(favorites))
+  } catch {
+    // ignore local persistence failures
+  }
+}
+
 function getUserId(): string {
   let userId = localStorage.getItem("spacetv_user_id")
   if (!userId) {
@@ -107,15 +132,27 @@ export async function addToFavorites(
   mediaType: "movie" | "tv"
 ): Promise<void> {
   const userId = getUserId()
-  await supabase.from("favorites").upsert(
+  const payload = {
+    user_id: userId,
+    tmdb_id: tmdbId,
+    media_type: mediaType,
+    created_at: new Date().toISOString(),
+  }
+
+  const { error } = await supabase.from("favorites").upsert(
     {
-      user_id: userId,
-      tmdb_id: tmdbId,
-      media_type: mediaType,
-      created_at: new Date().toISOString(),
+      ...payload,
     },
     { onConflict: "user_id,tmdb_id,media_type" }
   )
+
+  if (error) {
+    const local = readLocalFavorites(userId)
+    const next = local.some((item) => item.tmdb_id === tmdbId && item.media_type === mediaType)
+      ? local
+      : [...local, payload as Favorite]
+    writeLocalFavorites(userId, next)
+  }
 }
 
 export async function removeFromFavorites(
@@ -123,12 +160,17 @@ export async function removeFromFavorites(
   mediaType: "movie" | "tv"
 ): Promise<void> {
   const userId = getUserId()
-  await supabase
+  const { error } = await supabase
     .from("favorites")
     .delete()
     .eq("user_id", userId)
     .eq("tmdb_id", tmdbId)
     .eq("media_type", mediaType)
+
+  if (error) {
+    const local = readLocalFavorites(userId)
+    writeLocalFavorites(userId, local.filter((item) => !(item.tmdb_id === tmdbId && item.media_type === mediaType)))
+  }
 }
 
 export async function getFavorites(limit: number = 50): Promise<Favorite[]> {
@@ -141,11 +183,13 @@ export async function getFavorites(limit: number = 50): Promise<Favorite[]> {
     .limit(limit)
 
   if (error) {
-    console.error("Failed to get favorites:", error)
-    return []
+    console.warn("Failed to get favorites, using local fallback:", error)
+    return readLocalFavorites(userId)
   }
 
-  return data || []
+  const favorites = data || []
+  writeLocalFavorites(userId, favorites)
+  return favorites
 }
 
 export async function isFavorite(tmdbId: number, mediaType: "movie" | "tv"): Promise<boolean> {
@@ -158,7 +202,9 @@ export async function isFavorite(tmdbId: number, mediaType: "movie" | "tv"): Pro
     .eq("media_type", mediaType)
     .limit(1)
 
-  if (error) return false
+  if (error) {
+    return readLocalFavorites(userId).some((item) => item.tmdb_id === tmdbId && item.media_type === mediaType)
+  }
   return (data?.length || 0) > 0
 }
 

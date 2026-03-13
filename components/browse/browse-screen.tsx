@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2 } from "lucide-react"
 import { PosterCard } from "@/components/home/poster-card"
 import { GlassButton, GlassCard, GlassIconButton, GlassSectionHeader } from "@/components/ui/liquid-glass"
 import { t } from "@/lib/app-language"
+import { getTopAnime } from "@/lib/anime"
 import { getNowPlayingMovies, getPopularMovies, getPopularTV, tmdbImg, type TMDBMovie } from "@/lib/tmdb"
 import { usePlayerStore } from "@/store/use-player-store"
 
@@ -14,9 +15,10 @@ interface BrowseScreenProps {
   onBack: () => void
 }
 
-function getBrowseLoader(section: "new" | "movies" | "series") {
+function getBrowseLoader(section: "new" | "movies" | "series" | "anime") {
   if (section === "new") return getNowPlayingMovies
   if (section === "series") return getPopularTV
+  if (section === "anime") return getTopAnime
   return getPopularMovies
 }
 

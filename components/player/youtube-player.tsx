@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import { X, Volume2, VolumeX, Maximize, Minimize } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { X, Maximize, Minimize } from "lucide-react"
+import { enterPlayerImmersive, exitPlayerImmersive, lockPlayerLandscape, unlockPlayerOrientation } from "@/lib/player-orientation"
 
 interface YouTubePlayerProps {
   videoId: string
@@ -11,8 +12,12 @@ interface YouTubePlayerProps {
 
 export function YouTubePlayer({ videoId, title, onClose }: YouTubePlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const [isMuted, setIsMuted] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+
+  const iframeSrc = useMemo(
+    () => `https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&mute=0`,
+    [videoId],
+  )
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -20,6 +25,16 @@ export function YouTubePlayer({ videoId, title, onClose }: YouTubePlayerProps) {
     }
     document.addEventListener("fullscreenchange", handleFullscreenChange)
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange)
+  }, [])
+
+  useEffect(() => {
+    void lockPlayerLandscape()
+    void enterPlayerImmersive()
+
+    return () => {
+      void exitPlayerImmersive()
+      void unlockPlayerOrientation()
+    }
   }, [])
 
   const toggleFullscreen = async () => {
@@ -63,7 +78,8 @@ export function YouTubePlayer({ videoId, title, onClose }: YouTubePlayerProps) {
       {/* YouTube Embed */}
       <div className="flex-1 relative">
         <iframe
-          src={`https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`}
+          key={iframeSrc}
+          src={iframeSrc}
           title={title}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowFullScreen

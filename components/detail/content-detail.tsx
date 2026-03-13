@@ -18,7 +18,6 @@ import {
   type TMDBMovie,
   type TVSeasonDetail,
 } from "@/lib/tmdb"
-import { YouTubePlayer } from "@/components/player/youtube-player"
 import { createWatchItem } from "@/lib/streaming"
 import { Skeleton } from "@/components/ui/skeleton"
 import Image from "next/image"
@@ -80,37 +79,35 @@ function DetailSkeleton() {
 }
 
 export function ContentDetail() {
-  const { selectedContent, goBack, playStreaming, setSelectedContent } = usePlayerStore()
+  const { selectedContent, goBack, playStreaming, playTrailer, setSelectedContent } = usePlayerStore()
   const [detail, setDetail] = useState<TMDBDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeSeason, setActiveSeason] = useState(1)
-  const [showTrailer, setShowTrailer] = useState(false)
-  const [trailerVideoId, setTrailerVideoId] = useState<string | null>(null)
   const [trailerLoading, setTrailerLoading] = useState(false)
   const [isFav, setIsFav] = useState(false)
   const [similar, setSimilar] = useState<TMDBMovie[]>([])
   const [showWatchParty, setShowWatchParty] = useState(false)
   const [seasonDetail, setSeasonDetail] = useState<TVSeasonDetail | null>(null)
   const [seasonLoading, setSeasonLoading] = useState(false)
+  const [animeVariant, setAnimeVariant] = useState<"sub" | "dub">("sub")
 
-  const isTV = selectedContent?.media_type === "tv" || !!selectedContent?.first_air_date
+  const isAnime = selectedContent?.media_type === "anime"
+  const isTV = !isAnime && (selectedContent?.media_type === "tv" || !!selectedContent?.first_air_date)
 
   const handleTrailerClick = async () => {
     if (trailerKey) {
-      setTrailerVideoId(trailerKey)
-      setShowTrailer(true)
+      playTrailer(trailerKey, title)
     } else {
       setTrailerLoading(true)
       const videoId = await searchYouTubeTrailer(title, isTV)
-      setTrailerVideoId(videoId)
       setTrailerLoading(false)
-      if (videoId) setShowTrailer(true)
+      if (videoId) playTrailer(videoId, title)
     }
   }
 
   const handlePlayClick = useCallback(() => {
     if (!selectedContent) return
-    const mediaType = isTV ? "tv" : "movie"
+    const mediaType = isAnime ? "anime" : isTV ? "tv" : "movie"
     const itemTitle = detail?.title || detail?.name || selectedContent.title || selectedContent.name || ""
     const itemPoster = tmdbImg(selectedContent.poster_path || detail?.poster_path, "w342")
     const itemBackdrop = tmdbImg(selectedContent.backdrop_path || detail?.backdrop_path, "w1280")
@@ -119,10 +116,18 @@ export function ContentDetail() {
       mediaType,
       itemTitle,
       itemPoster,
-      itemBackdrop
+      itemBackdrop,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      isAnime ? 1 : undefined,
+      isAnime ? animeVariant : undefined,
+      isAnime ? true : undefined,
     )
     playStreaming(watchItem)
-  }, [selectedContent, detail, isTV, playStreaming])
+  }, [animeVariant, detail, isAnime, isTV, playStreaming, selectedContent])
 
   const handleEpisodePlay = useCallback(
     (episodeNumber: number) => {
@@ -177,6 +182,14 @@ export function ContentDetail() {
 
   useEffect(() => {
     if (!selectedContent) return
+    if (isAnime) {
+      setDetail(null)
+      setSimilar([])
+      setLoading(false)
+      void isFavorite(selectedContent.id, "movie").then((fav) => setIsFav(fav)).catch(() => {})
+      return
+    }
+
     setLoading(true)
     const fetchDetail = isTV ? getTVDetails : getMovieDetails
     fetchDetail(selectedContent.id)
@@ -191,10 +204,10 @@ export function ContentDetail() {
       })
       .catch(() => {})
       .finally(() => setLoading(false))
-  }, [selectedContent, isTV])
+  }, [isAnime, selectedContent, isTV])
 
   useEffect(() => {
-    if (!selectedContent || !isTV) return
+    if (!selectedContent || !isTV || isAnime) return
 
     let active = true
     setSeasonLoading(true)
@@ -215,7 +228,7 @@ export function ContentDetail() {
     return () => {
       active = false
     }
-  }, [activeSeason, isTV, selectedContent])
+  }, [activeSeason, isAnime, isTV, selectedContent])
 
   if (!selectedContent) return null
 
@@ -243,9 +256,9 @@ export function ContentDetail() {
           <GlassIconButton onClick={goBack} size="sm" aria-label="Go back">
             <ArrowLeft className="h-5 w-5 text-foreground" />
           </GlassIconButton>
-          <span className="text-sm font-medium text-foreground/70 tracking-wide">
-            {isTV ? "Series" : "Movie"}
-          </span>
+            <span className="text-sm font-medium text-foreground/70 tracking-wide">
+              {isAnime ? "Anime" : isTV ? "Series" : "Movie"}
+            </span>
           <div className="w-10" />
         </div>
       </div>
@@ -285,6 +298,12 @@ export function ContentDetail() {
             <Play className="w-4 h-4 fill-white text-white" />
             Play Now
           </GlassButton>
+          {isAnime && (
+            <div className="flex items-center gap-2 rounded-full bg-white/[0.04] p-1">
+              <GlassTab active={animeVariant === "sub"} onClick={() => setAnimeVariant("sub")}>Sub</GlassTab>
+              <GlassTab active={animeVariant === "dub"} onClick={() => setAnimeVariant("dub")}>Dub</GlassTab>
+            </div>
+          )}
           <GlassIconButton onClick={handleFavoriteToggle} aria-label={isFav ? "Remove favorite" : "Add favorite"}>
             {isFav ? <Heart className="w-4 h-4 text-red-400 fill-red-400" /> : <Heart className="w-4 h-4 text-foreground/70" />}
           </GlassIconButton>
@@ -437,14 +456,6 @@ export function ContentDetail() {
       </div>
 
       {loading && <DetailSkeleton />}
-
-      {showTrailer && trailerVideoId && (
-        <YouTubePlayer
-          videoId={trailerVideoId}
-          title={title}
-          onClose={() => setShowTrailer(false)}
-        />
-      )}
     </div>
   )
 }

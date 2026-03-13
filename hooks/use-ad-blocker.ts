@@ -8,10 +8,13 @@ interface UseAdBlockerOptions {
 }
 
 const AD_SELECTORS = [
+  "#AdWidgetContainer",
+  "#ad720",
   "iframe[src*='ads']",
   "iframe[src*='pop']",
   "iframe[src*='doubleclick']",
   "iframe[src*='googlesyndication']",
+  "iframe[src*='adsterra']",
   "div[class*='banner']",
   "div[id*='ads']",
   "div[class*='overlay']",
@@ -65,9 +68,8 @@ export function useAdBlocker({ containerRef, enabled = true }: UseAdBlockerOptio
 
 export function getEmbedIframeAttributes() {
   return {
-    allow: "autoplay; encrypted-media; picture-in-picture",
+    allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
     allowFullScreen: true,
     referrerPolicy: "origin" as const,
-    sandbox: "allow-forms allow-same-origin allow-scripts allow-presentation",
   }
 }

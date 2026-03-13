@@ -1,8 +1,4 @@
-import {
-  getProviderUrl,
-  STREAM_PROVIDER_OPTIONS,
-  type StreamProviderId,
-} from "@/services/streamProviders"
+import { STREAM_PROVIDER_OPTIONS, type StreamProviderId } from "@/services/streamProviders"
 
 export type StreamQuality = "1080p" | "720p" | "480p" | "360p" | "auto"
 export type StreamProvider = StreamProviderId
@@ -17,14 +13,18 @@ export interface StreamSource {
 
 export interface WatchItem {
   tmdbId: number
-  mediaType: "movie" | "tv"
+  mediaType: "movie" | "tv" | "anime"
   title: string
   poster?: string | null
   backdrop?: string | null
   season?: number
   episode?: number
   episodeName?: string
+  animeNumber?: number
+  animeVariant?: "sub" | "dub"
+  animeFallback?: boolean
   queue?: WatchItem[]
+  preferredProvider?: StreamProvider
 }
 
 export const STREAM_PROVIDERS = STREAM_PROVIDER_OPTIONS.map((provider) => ({
@@ -32,38 +32,9 @@ export const STREAM_PROVIDERS = STREAM_PROVIDER_OPTIONS.map((provider) => ({
   name: provider.name,
 }))
 
-export function getStreamUrlByProvider(
-  tmdbId: number,
-  mediaType: "movie" | "tv",
-  provider: StreamProvider,
-  season?: number,
-  episode?: number,
-) {
-  return getProviderUrl(provider, tmdbId, mediaType, season, episode)
-}
-
-export async function getStreamSource(
-  tmdbId: number,
-  mediaType: "movie" | "tv",
-  season?: number,
-  episode?: number,
-  provider: StreamProvider = mediaType === "movie" ? "CINESTREAM" : "WEBTOR",
-): Promise<StreamSource> {
-  const url = getStreamUrlByProvider(tmdbId, mediaType, provider, season, episode)
-  const providerName = STREAM_PROVIDERS.find((item) => item.id === provider)?.name || provider
-
-  return {
-    url,
-    quality: "auto",
-    type: "iframe",
-    provider,
-    providerName,
-  }
-}
-
 export function createWatchItem(
   tmdbId: number,
-  mediaType: "movie" | "tv",
+  mediaType: "movie" | "tv" | "anime",
   title: string,
   poster?: string | null,
   backdrop?: string | null,
@@ -71,6 +42,10 @@ export function createWatchItem(
   episode?: number,
   episodeName?: string,
   queue?: WatchItem[],
+  preferredProvider?: StreamProvider,
+  animeNumber?: number,
+  animeVariant?: "sub" | "dub",
+  animeFallback?: boolean,
 ): WatchItem {
   return {
     tmdbId,
@@ -81,6 +56,10 @@ export function createWatchItem(
     season,
     episode,
     episodeName,
+    animeNumber,
+    animeVariant,
+    animeFallback,
     queue,
+    preferredProvider,
   }
 }

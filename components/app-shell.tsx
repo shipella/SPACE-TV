@@ -14,6 +14,7 @@ import { M3UProfileScreen } from "@/components/profile/m3u-profile-screen"
 import { SearchScreen } from "@/components/search/search-screen"
 import { VideoPlayer } from "@/components/player/video-player"
 import { StreamingPlayer } from "@/components/player/streaming-player"
+import { YouTubePlayer } from "@/components/player/youtube-player"
 import { BottomNav, type NavTab } from "@/components/navigation/bottom-nav"
 import { SportsScreen } from "@/components/sports/sports-screen"
 import { AuroraBackground } from "@/components/ui/aurora-background"
@@ -37,10 +38,13 @@ export function AppShell() {
     goBack,
     currentWatchItem,
     isStreaming,
+    currentTrailer,
+    isTrailerPlaying,
     playNextInQueue,
     autoNextEpisodeEnabled,
     setEpgUrl,
     stopStreaming,
+    stopTrailer,
   } = usePlayerStore()
   const activeProfileId = useProfileStore((s) => s.activeProfileId)
   const activeProfile = useProfileStore((s) => s.getActiveProfile())
@@ -150,6 +154,11 @@ export function AppShell() {
         return
       }
 
+      if (isTrailerPlaying) {
+        stopTrailer()
+        return
+      }
+
       if (currentView !== "home") {
         handleBack()
         return
@@ -163,7 +172,7 @@ export function AppShell() {
     return () => {
       void removeListener?.remove()
     }
-  }, [currentView, handleBack, isStreaming, playerChannel, stopStreaming])
+  }, [currentView, handleBack, isStreaming, isTrailerPlaying, playerChannel, stopStreaming, stopTrailer])
 
   // Startup
   if (screen === "startup") {
@@ -236,7 +245,7 @@ export function AppShell() {
       </div>
 
       {/* Bottom nav - hidden during video playback */}
-      {!playerChannel && !isStreaming && (
+      {!playerChannel && !isStreaming && !isTrailerPlaying && (
         <BottomNav
           activeTab={activeTab}
           onTabChange={handleTabChange}
@@ -262,6 +271,10 @@ export function AppShell() {
           onNextEpisode={autoNextEpisodeEnabled && currentWatchItem.queue?.length ? playNextInQueue : undefined}
           onClose={stopStreaming}
         />
+      )}
+
+      {isTrailerPlaying && currentTrailer && (
+        <YouTubePlayer videoId={currentTrailer.videoId} title={currentTrailer.title} onClose={stopTrailer} />
       )}
     </div>
   )

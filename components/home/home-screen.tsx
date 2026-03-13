@@ -12,6 +12,7 @@ import {
   GlassIconButton,
   GlassSectionHeader,
 } from "@/components/ui/liquid-glass"
+import { getTopAnime } from "@/lib/anime"
 import { tagPlaylistHealth } from "@/lib/iptv-health"
 import type { Channel } from "@/lib/m3u-parser"
 import { loadProfilePlaylists } from "@/lib/profile-playlists"
@@ -37,6 +38,7 @@ interface HomeScreenProps {
 
 const MOBILE_FILTERS = ["All", "Adventure", "Comedy", "Fantasy"]
 const DESKTOP_FILTERS = ["All", "Action", "Adventure", "Comedy", "Crime", "Drama", "Fantasy", "Horror"]
+const CURRENT_YEAR = new Date().getFullYear()
 
 function genreMatches(item: TMDBMovie, filter: string) {
   if (filter === "All") return true
@@ -45,6 +47,21 @@ function genreMatches(item: TMDBMovie, filter: string) {
 
 function filterByGenre(items: TMDBMovie[], filter: string) {
   return items.filter((item) => genreMatches(item, filter))
+}
+
+function prioritizeCurrentYear(items: TMDBMovie[]) {
+  return [...items].sort((left, right) => {
+    const leftYear = Number((left.release_date || left.first_air_date || "").slice(0, 4))
+    const rightYear = Number((right.release_date || right.first_air_date || "").slice(0, 4))
+    const leftPriority = leftYear === CURRENT_YEAR ? 1 : 0
+    const rightPriority = rightYear === CURRENT_YEAR ? 1 : 0
+
+    if (leftPriority !== rightPriority) {
+      return rightPriority - leftPriority
+    }
+
+    return (right.release_date || right.first_air_date || "").localeCompare(left.release_date || left.first_air_date || "")
+  })
 }
 
 function Shelf({
@@ -110,6 +127,7 @@ function useHomeFeeds() {
   const [newReleases, setNewReleases] = useState<TMDBMovie[]>([])
   const [popularMovies, setPopularMovies] = useState<TMDBMovie[]>([])
   const [popularTV, setPopularTV] = useState<TMDBMovie[]>([])
+  const [topAnime, setTopAnime] = useState<TMDBMovie[]>([])
   const [topRated, setTopRated] = useState<TMDBMovie[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -121,13 +139,15 @@ function useHomeFeeds() {
       getNowPlayingMovies().catch(() => []),
       getPopularMovies().catch(() => []),
       getPopularTV().catch(() => []),
+      getTopAnime().catch(() => []),
       getTopRatedMovies().catch(() => []),
-    ]).then(([trend, nowPlaying, movies, tv, rated]) => {
+    ]).then(([trend, nowPlaying, movies, tv, anime, rated]) => {
       if (!mounted) return
       setTrending(trend.filter((item) => item.backdrop_path || item.poster_path))
-      setNewReleases(nowPlaying)
+      setNewReleases(prioritizeCurrentYear(nowPlaying))
       setPopularMovies(movies)
       setPopularTV(tv)
+      setTopAnime(anime)
       setTopRated(rated)
       setLoading(false)
     })
@@ -137,7 +157,7 @@ function useHomeFeeds() {
     }
   }, [])
 
-  return { trending, newReleases, popularMovies, popularTV, topRated, loading }
+  return { trending, newReleases, popularMovies, popularTV, topAnime, topRated, loading }
 }
 
 export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: HomeScreenProps) {
@@ -152,7 +172,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
     setBrowseSection,
     updateChannelStatus,
   } = usePlayerStore()
-  const { trending, newReleases, popularMovies, popularTV, topRated, loading } = useHomeFeeds()
+  const { trending, newReleases, popularMovies, popularTV, topAnime, topRated, loading } = useHomeFeeds()
   const [heroIndex, setHeroIndex] = useState(0)
   const [activeFilter, setActiveFilter] = useState("All")
 
@@ -195,7 +215,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
   )
 
   const handleOpenBrowse = useCallback(
-    (section: "new" | "movies" | "series", title: string) => {
+    (section: "new" | "movies" | "series" | "anime", title: string) => {
       setBrowseSection(section, title)
       navigateTo("browse")
     },
@@ -206,6 +226,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
   const filteredNewReleases = useMemo(() => filterByGenre(newReleases, activeFilter), [activeFilter, newReleases])
   const filteredPopularMovies = useMemo(() => filterByGenre(popularMovies, activeFilter), [activeFilter, popularMovies])
   const filteredPopularTV = useMemo(() => filterByGenre(popularTV, activeFilter), [activeFilter, popularTV])
+  const filteredAnime = useMemo(() => filterByGenre(topAnime, activeFilter), [activeFilter, topAnime])
   const filteredTopRated = useMemo(() => filterByGenre(topRated, activeFilter), [activeFilter, topRated])
 
   const heroItems = useMemo(() => {
@@ -224,7 +245,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
     }, 4200)
 
     return () => window.clearInterval(timer)
-  }, [heroItems])
+  }, [heroItems.length])
 
   const activeHero = heroItems[heroIndex] || heroItems[0]
   const stackedHeroes = useMemo(
@@ -337,6 +358,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
         <Shelf title="New" items={filteredNewReleases.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("new", "New Releases")} />
         <Shelf title="Movies" items={filteredPopularMovies.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("movies", "Movies")} />
         <Shelf title="Series" items={filteredPopularTV.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("series", "TV Series")} />
+        <Shelf title="Anime" items={filteredAnime.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("anime", "Anime")} />
       </div>
 
       <div className="hidden lg:block px-6 pt-6">
@@ -467,6 +489,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
               <Shelf title="New" items={filteredNewReleases.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("new", "New Releases")} size="large" />
               <Shelf title="Movies" items={filteredPopularMovies.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("movies", "Movies")} size="large" />
               <Shelf title="Series" items={filteredPopularTV.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("series", "TV Series")} size="large" />
+              <Shelf title="Anime" items={filteredAnime.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("anime", "Anime")} size="large" />
             </div>
 
             <aside className="space-y-4">
