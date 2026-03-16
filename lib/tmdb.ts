@@ -3,7 +3,7 @@ const BASE_URL = "https://api.themoviedb.org/3"
 const IMG_BASE = "https://image.tmdb.org/t/p"
 
 export const tmdbImg = (path: string | null | undefined, size: string = "w500") =>
-  path ? `${IMG_BASE}/${size}${path}` : null
+  path ? (/^https?:\/\//i.test(path) ? path : `${IMG_BASE}/${size}${path}`) : null
 
 // Genre ID to name mapping (TMDB standard)
 export const GENRE_MAP: Record<number, string> = {
@@ -85,6 +85,8 @@ export interface TMDBDetail {
     results: { key: string; site: string; type: string; name: string }[]
   }
   created_by?: { id: number; name: string }[]
+  networks?: { id: number; name: string; logo_path?: string | null }[]
+  production_companies?: { id: number; name: string; logo_path?: string | null }[]
 }
 
 export interface TMDBExternalIds {
@@ -245,7 +247,7 @@ export interface YouTubeSearchResult {
 
 export async function searchYouTubeTrailer(title: string, isTV: boolean = false): Promise<string | null> {
   try {
-    const query = isTV ? `${title} trailer official` : `${title} movie trailer official`
+    const query = isTV ? `TMDB ${title} official trailer tv series` : `TMDB ${title} official trailer movie`
     const params = new URLSearchParams({
       part: "snippet",
       maxResults: "5",

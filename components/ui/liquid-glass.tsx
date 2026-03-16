@@ -151,9 +151,10 @@ interface GlassModalProps {
   onClose?: () => void
   children: React.ReactNode
   className?: string
+  align?: "bottom" | "center"
 }
 
-export function GlassModal({ open, onClose, children, className }: GlassModalProps) {
+export function GlassModal({ open, onClose, children, className, align = "bottom" }: GlassModalProps) {
   const reducedMotion = useReducedMotion()
 
   return (
@@ -163,7 +164,7 @@ export function GlassModal({ open, onClose, children, className }: GlassModalPro
           initial={reducedMotion ? undefined : { opacity: 0, backdropFilter: "blur(0px)" }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/42 p-4 backdrop-blur-md"
+          className={cn("fixed inset-0 z-50 flex justify-center bg-black/42 p-4 backdrop-blur-md", align === "center" ? "items-center" : "items-end")}
           onClick={onClose}
         >
           <motion.div

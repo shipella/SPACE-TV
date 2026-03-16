@@ -4,6 +4,7 @@ export interface PlaylistSource {
   id: string
   name: string
   url: string
+  content?: string
 }
 
 export interface Profile {
@@ -23,11 +24,12 @@ export interface Profile {
 const STORAGE_KEY = "spacetv_profiles"
 const ACTIVE_PROFILE_KEY = "spacetv_active_profile"
 
-function createPlaylistSource(url: string, name?: string, id?: string): PlaylistSource {
+function createPlaylistSource(url: string, name?: string, id?: string, content?: string): PlaylistSource {
   return {
     id: id || `playlist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     name: name || `Playlist ${new Date().toLocaleDateString()}`,
     url,
+    content,
   }
 }
 
@@ -39,6 +41,7 @@ function normalizeProfile(profile: Profile): Profile {
           id: playlist.id || `playlist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           name: playlist.name || "Playlist",
           url: playlist.url.trim(),
+          content: playlist.content,
         }))
     : profile.m3uUrl?.trim()
       ? [createPlaylistSource(profile.m3uUrl.trim(), profile.name)]
@@ -91,7 +94,7 @@ interface ProfileState {
   setActiveProfile: (id: string) => void
   getActiveProfile: () => Profile | undefined
   updateProfile: (id: string, updates: Partial<Profile>) => void
-  addPlaylistToProfile: (profileId: string, playlist: { name?: string; url: string }) => void
+  addPlaylistToProfile: (profileId: string, playlist: { name?: string; url: string; content?: string }) => void
   removePlaylistFromProfile: (profileId: string, playlistId: string) => void
   updateProfileEpg: (profileId: string, epgUrl: string) => void
 }
@@ -99,6 +102,16 @@ interface ProfileState {
 export function getProfilePlaylists(profile?: Profile | null) {
   if (!profile) return []
   if (profile.playlists && profile.playlists.length > 0) return profile.playlists
+  if (profile.type === "xtream" && profile.server && profile.username && profile.password) {
+    const baseUrl = profile.server.replace(/\/$/, "")
+    return [
+      createPlaylistSource(
+        `${baseUrl}/get.php?username=${encodeURIComponent(profile.username)}&password=${encodeURIComponent(profile.password)}&type=m3u_plus&output=ts`,
+        profile.name,
+        `${profile.id}-xtream`,
+      ),
+    ]
+  }
   if (profile.m3uUrl?.trim()) return [createPlaylistSource(profile.m3uUrl.trim(), profile.name, `${profile.id}-legacy`)]
   return []
 }
@@ -154,7 +167,7 @@ export const useProfileStore = create<ProfileState>((set, get) => {
 
           const nextPlaylists = [
             ...getProfilePlaylists(profile),
-            createPlaylistSource(playlist.url.trim(), playlist.name || `Playlist ${getProfilePlaylists(profile).length + 1}`),
+            createPlaylistSource(playlist.url.trim(), playlist.name || `Playlist ${getProfilePlaylists(profile).length + 1}`, undefined, playlist.content),
           ]
 
           return normalizeProfile({

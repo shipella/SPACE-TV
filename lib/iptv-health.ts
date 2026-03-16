@@ -1,6 +1,9 @@
 import type { Channel, ParsedPlaylist } from "@/lib/m3u-parser"
 
-export async function probeChannelStatus(url: string, timeoutMs: number = 4500): Promise<"live" | "offline"> {
+export async function probeChannelStatus(url: string, timeoutMs: number = 4500): Promise<Channel["streamStatus"]> {
+  if (/\[[^\]]+\]/.test(url)) {
+    return "checking"
+  }
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
 

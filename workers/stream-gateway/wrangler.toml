@@ -1,0 +1,5 @@
+name = "space-tv-stream-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-03-10"
+account_id = "c1717475968c07062b3b6cae125da12c"
+workers_dev = true

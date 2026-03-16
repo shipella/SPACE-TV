@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import { motion } from "framer-motion"
-import { Bell, ChevronDown, Heart, Loader2, Play, Search, SlidersHorizontal, Star, Tv } from "lucide-react"
+import { Bell, ChevronDown, Loader2, Play, Search, SlidersHorizontal, Star, Tv } from "lucide-react"
 import { PosterCard } from "@/components/home/poster-card"
 import {
   GlassButton,
@@ -12,6 +12,8 @@ import {
   GlassIconButton,
   GlassSectionHeader,
 } from "@/components/ui/liquid-glass"
+import { getTopAnime } from "@/lib/anime"
+import { getContinueWatchingItems } from "@/lib/continue-watching"
 import { tagPlaylistHealth } from "@/lib/iptv-health"
 import type { Channel } from "@/lib/m3u-parser"
 import { loadProfilePlaylists } from "@/lib/profile-playlists"
@@ -28,15 +30,19 @@ import {
 } from "@/lib/tmdb"
 import { usePlayerStore } from "@/store/use-player-store"
 import { getProfilePlaylists, useProfileStore } from "@/store/use-profile-store"
+import { toast } from "@/hooks/use-toast"
+import { SearchScreen } from "@/components/search/search-screen"
 
 interface HomeScreenProps {
   onPlayChannel: (channel: Channel) => void
   onOpenSettings: () => void
   onOpenSearch: () => void
+  onOpenFavorites?: () => void
 }
 
 const MOBILE_FILTERS = ["All", "Adventure", "Comedy", "Fantasy"]
 const DESKTOP_FILTERS = ["All", "Action", "Adventure", "Comedy", "Crime", "Drama", "Fantasy", "Horror"]
+const CURRENT_YEAR = new Date().getFullYear()
 
 function genreMatches(item: TMDBMovie, filter: string) {
   if (filter === "All") return true
@@ -45,6 +51,21 @@ function genreMatches(item: TMDBMovie, filter: string) {
 
 function filterByGenre(items: TMDBMovie[], filter: string) {
   return items.filter((item) => genreMatches(item, filter))
+}
+
+function prioritizeCurrentYear(items: TMDBMovie[]) {
+  return [...items].sort((left, right) => {
+    const leftYear = Number((left.release_date || left.first_air_date || "").slice(0, 4))
+    const rightYear = Number((right.release_date || right.first_air_date || "").slice(0, 4))
+    const leftPriority = leftYear === CURRENT_YEAR ? 1 : 0
+    const rightPriority = rightYear === CURRENT_YEAR ? 1 : 0
+
+    if (leftPriority !== rightPriority) {
+      return rightPriority - leftPriority
+    }
+
+    return (right.release_date || right.first_air_date || "").localeCompare(left.release_date || left.first_air_date || "")
+  })
 }
 
 function Shelf({
@@ -110,6 +131,7 @@ function useHomeFeeds() {
   const [newReleases, setNewReleases] = useState<TMDBMovie[]>([])
   const [popularMovies, setPopularMovies] = useState<TMDBMovie[]>([])
   const [popularTV, setPopularTV] = useState<TMDBMovie[]>([])
+  const [topAnime, setTopAnime] = useState<TMDBMovie[]>([])
   const [topRated, setTopRated] = useState<TMDBMovie[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -121,13 +143,15 @@ function useHomeFeeds() {
       getNowPlayingMovies().catch(() => []),
       getPopularMovies().catch(() => []),
       getPopularTV().catch(() => []),
+      getTopAnime().catch(() => []),
       getTopRatedMovies().catch(() => []),
-    ]).then(([trend, nowPlaying, movies, tv, rated]) => {
+    ]).then(([trend, nowPlaying, movies, tv, anime, rated]) => {
       if (!mounted) return
       setTrending(trend.filter((item) => item.backdrop_path || item.poster_path))
-      setNewReleases(nowPlaying)
+      setNewReleases(prioritizeCurrentYear(nowPlaying))
       setPopularMovies(movies)
       setPopularTV(tv)
+      setTopAnime(anime)
       setTopRated(rated)
       setLoading(false)
     })
@@ -137,10 +161,10 @@ function useHomeFeeds() {
     }
   }, [])
 
-  return { trending, newReleases, popularMovies, popularTV, topRated, loading }
+  return { trending, newReleases, popularMovies, popularTV, topAnime, topRated, loading }
 }
 
-export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: HomeScreenProps) {
+export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch, onOpenFavorites }: HomeScreenProps) {
   const profile = useProfileStore((state) => state.getActiveProfile())
   const {
     playlist,
@@ -151,10 +175,12 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
     setSelectedContent,
     setBrowseSection,
     updateChannelStatus,
+    notifyReleaseAlerts,
   } = usePlayerStore()
-  const { trending, newReleases, popularMovies, popularTV, topRated, loading } = useHomeFeeds()
+  const { trending, newReleases, popularMovies, popularTV, topAnime, topRated, loading } = useHomeFeeds()
   const [heroIndex, setHeroIndex] = useState(0)
   const [activeFilter, setActiveFilter] = useState("All")
+  const [showInlineSearch, setShowInlineSearch] = useState(false)
 
   useEffect(() => {
     const profilePlaylists = getProfilePlaylists(profile)
@@ -195,7 +221,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
   )
 
   const handleOpenBrowse = useCallback(
-    (section: "new" | "movies" | "series", title: string) => {
+    (section: "new" | "movies" | "series" | "anime", title: string) => {
       setBrowseSection(section, title)
       navigateTo("browse")
     },
@@ -206,6 +232,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
   const filteredNewReleases = useMemo(() => filterByGenre(newReleases, activeFilter), [activeFilter, newReleases])
   const filteredPopularMovies = useMemo(() => filterByGenre(popularMovies, activeFilter), [activeFilter, popularMovies])
   const filteredPopularTV = useMemo(() => filterByGenre(popularTV, activeFilter), [activeFilter, popularTV])
+  const filteredAnime = useMemo(() => filterByGenre(topAnime, activeFilter), [activeFilter, topAnime])
   const filteredTopRated = useMemo(() => filterByGenre(topRated, activeFilter), [activeFilter, topRated])
 
   const heroItems = useMemo(() => {
@@ -224,7 +251,7 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
     }, 4200)
 
     return () => window.clearInterval(timer)
-  }, [heroItems])
+  }, [heroItems.length])
 
   const activeHero = heroItems[heroIndex] || heroItems[0]
   const stackedHeroes = useMemo(
@@ -233,6 +260,21 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
   )
   const liveChannels = useMemo(() => (playlist?.channels || []).slice(0, 6), [playlist])
   const profileName = profile?.name || "Guest"
+  const continueWatching = useMemo(() => getContinueWatchingItems([...trending, ...newReleases, ...popularMovies, ...popularTV, ...topAnime, ...topRated]), [newReleases, popularMovies, popularTV, topAnime, topRated, trending])
+
+  useEffect(() => {
+    if (!notifyReleaseAlerts || newReleases.length === 0) return
+    if (typeof window !== "undefined" && sessionStorage.getItem("spacetv-release-toast-shown") === "1") return
+    const latest = newReleases[0]
+    toast({
+      title: "New release added",
+      description: latest?.title || latest?.name || "Fresh titles are available now.",
+      image: tmdbImg(latest?.poster_path || latest?.backdrop_path, "w342") || undefined,
+    })
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("spacetv-release-toast-shown", "1")
+    }
+  }, [newReleases, notifyReleaseAlerts])
 
   if (loading) {
     return (
@@ -247,19 +289,28 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
   }
 
   return (
-    <div className="relative flex flex-1 flex-col overflow-y-auto pb-32 lg:pb-10">
+    <div className="relative flex flex-1 flex-col overflow-y-auto bg-[#09131d] pb-32 lg:pb-10 lg:pl-[48px] xl:pl-[48px]">
       <div className="screen-sheen" />
 
+      {showInlineSearch ? (
+        <div className="absolute inset-0 z-40 bg-[#09131d]">
+          <SearchScreen onBack={() => setShowInlineSearch(false)} onPlayChannel={onPlayChannel} />
+        </div>
+      ) : null}
+
       <div className="lg:hidden px-5 pt-5 safe-area-top">
-        <button
-          onClick={onOpenSearch}
-          className="glass-heavy flex w-full items-center gap-3 rounded-[28px] px-4 py-4 text-left shadow-[0_12px_34px_rgba(0,0,0,0.22)]"
-        >
-          <Search className="h-5 w-5 text-white/48" />
-          <span className="min-w-0 flex-1 truncate text-[15px] text-white/48">Movies, series, shows...</span>
-          <div className="h-7 w-px bg-white/10" />
-          <SlidersHorizontal className="h-5 w-5 text-white/68" />
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setShowInlineSearch(true)}
+            className="glass-heavy flex min-w-0 flex-1 items-center gap-3 rounded-[28px] px-4 py-4 text-left shadow-[0_12px_34px_rgba(0,0,0,0.22)]"
+          >
+            <Search className="h-5 w-5 text-white/48" />
+            <span className="min-w-0 flex-1 truncate text-[15px] text-white/48">Movies, series, shows...</span>
+            <div className="h-7 w-px bg-white/10" />
+            <SlidersHorizontal className="h-5 w-5 text-white/68" />
+          </button>
+          <GlassIconButton onClick={onOpenFavorites} className="relative h-11 w-11 rounded-[18px] text-white/82"><Star className="h-4 w-4" /></GlassIconButton><GlassIconButton onClick={onOpenSettings} className="relative h-11 w-11 rounded-[18px] text-white/82"><Bell className="h-4 w-4" /></GlassIconButton>
+        </div>
 
         <div className="scrollbar-none mt-5 flex gap-3 overflow-x-auto pb-1">
           {MOBILE_FILTERS.map((filter) => {
@@ -300,9 +351,6 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
                   <span className="liquid-button liquid-button-ghost inline-flex rounded-full px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.28em] text-white">
                     Featured
                   </span>
-                  <span className="liquid-icon-button inline-flex h-9 w-9 items-center justify-center rounded-full text-white/78">
-                    <Heart className="h-4 w-4 text-white/78" />
-                  </span>
                 </div>
                 <div className="absolute inset-x-0 bottom-0 p-5">
                   <h2 className="max-w-[12rem] text-[31px] font-semibold leading-[0.95] tracking-[-0.06em] text-white">
@@ -334,22 +382,45 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
       </div>
 
       <div className="lg:hidden space-y-8 px-5 pb-6 pt-7">
+        {continueWatching.length > 0 && (
+          <section>
+            <GlassSectionHeader title="Continue Watching" subtitle="Pick up where you left off" />
+            <div className="scrollbar-none flex gap-3 overflow-x-auto pb-1">
+              {continueWatching.map((entry) => (
+                <button key={`continue-${entry.item.id}`} onClick={() => handleSelect(entry.item)} className="w-[172px] shrink-0 text-left">
+                  <div className="relative aspect-[1.58] overflow-hidden rounded-[24px] border border-white/10 bg-card/70">
+                    <Image src={tmdbImg(entry.item.backdrop_path || entry.item.poster_path, "w780") || ""} alt={entry.item.title || entry.item.name || "Continue Watching"} fill className="object-cover" unoptimized />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+                    <div className="absolute inset-x-3 bottom-3">
+                      <div className="truncate text-sm font-semibold text-white">{entry.item.title || entry.item.name}</div>
+                      <div className="mt-2 h-1.5 rounded-full bg-white/12">
+                        <div className="h-full rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.9)]" style={{ width: `${entry.progress * 100}%` }} />
+                      </div>
+                      <div className="mt-2 text-[11px] uppercase tracking-[0.18em] text-white/48">Resume {entry.progressText}</div>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         <Shelf title="New" items={filteredNewReleases.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("new", "New Releases")} />
         <Shelf title="Movies" items={filteredPopularMovies.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("movies", "Movies")} />
         <Shelf title="Series" items={filteredPopularTV.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("series", "TV Series")} />
+        <Shelf title="Anime" items={topAnime.slice(0, 10)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("anime", "Anime")} />
       </div>
 
-      <div className="hidden lg:block px-6 pt-6">
-        <GlassCard className="mx-auto w-full max-w-[1480px] rounded-[44px] p-6 xl:p-7" intensity="strong">
+      <div className="hidden lg:block px-2 pt-2 xl:px-3 xl:pt-3">
+        <GlassCard className="mx-auto w-full max-w-none rounded-[40px] p-4 xl:p-5" intensity="strong">
           <div className="flex items-center gap-4">
-            <GlassButton className="h-14 gap-3 rounded-[22px] px-5 text-base" onClick={onOpenSearch}>
+            <GlassButton className="h-14 gap-3 rounded-[22px] px-5 text-base">
               <span className="text-base font-semibold">Movies</span>
               <ChevronDown className="h-4 w-4 text-white/52" />
             </GlassButton>
 
             <button
-              onClick={onOpenSearch}
-              className="glass-heavy flex h-14 flex-1 items-center gap-3 rounded-[20px] px-5 text-left"
+              onClick={() => setShowInlineSearch(true)}
+              className="glass-heavy flex h-14 min-w-0 flex-1 items-center gap-3 rounded-[20px] px-5 text-left"
             >
               <Search className="h-5 w-5 text-white/40" />
               <span className="min-w-0 flex-1 truncate text-base text-white/44">Movies, series, shows...</span>
@@ -357,13 +428,14 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
               <SlidersHorizontal className="h-5 w-5 text-white/58" />
             </button>
 
-            <GlassIconButton onClick={onOpenSettings} className="h-14 w-14 rounded-[20px] text-white/82">
+            <GlassIconButton onClick={() => toast({ title: "Notifications", description: newReleases[0]?.title || newReleases[0]?.name || "No new release alerts right now.", image: tmdbImg(newReleases[0]?.poster_path || newReleases[0]?.backdrop_path, "w342") || undefined })} className="relative h-11 w-11 rounded-[18px] text-white/82">
               <Bell className="h-5 w-5" />
+              {notifyReleaseAlerts && <span className="absolute right-3 top-3 h-2.5 w-2.5 rounded-full bg-amber-300 shadow-[0_0_10px_rgba(252,211,77,0.9)]" />}
             </GlassIconButton>
 
             <GlassButton onClick={onOpenSettings} className="h-14 gap-3 rounded-[24px] px-3.5 text-left text-white">
               <div className="relative h-10 w-10 overflow-hidden rounded-full bg-white/10">
-                <Image src="/images/spacetv-logo.jpg" alt="Space TV profile" fill className="object-cover" unoptimized />
+                <Image src="/images/spacetv-logo.png" alt="Space TV profile" fill className="object-cover" unoptimized />
               </div>
               <div>
                 <div className="text-sm font-semibold">{profileName}</div>
@@ -412,9 +484,6 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
                       </div>
                     </div>
 
-                    <span className="glass flex h-14 w-14 items-center justify-center rounded-full text-white">
-                      <Heart className="h-5 w-5" />
-                    </span>
                   </div>
                 </div>
               </button>
@@ -462,57 +531,35 @@ export function HomeScreen({ onPlayChannel, onOpenSettings, onOpenSearch }: Home
             })}
           </div>
 
-          <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="space-y-8">
-              <Shelf title="New" items={filteredNewReleases.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("new", "New Releases")} size="large" />
-              <Shelf title="Movies" items={filteredPopularMovies.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("movies", "Movies")} size="large" />
-              <Shelf title="Series" items={filteredPopularTV.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("series", "TV Series")} size="large" />
-            </div>
-
-            <aside className="space-y-4">
-              <GlassCard className="rounded-[34px] p-5" intensity="strong">
-                <GlassSectionHeader title="Top Rated" subtitle="Curated" className="mb-4" />
-                <div className="space-y-3">
-                  {filteredTopRated.slice(0, 3).map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => handleSelect(item)}
-                      className="flex w-full items-center gap-3 rounded-[22px] bg-white/[0.04] p-3 text-left transition-transform duration-200 active:scale-[0.99]"
-                    >
-                      <div className="relative h-24 w-16 shrink-0 overflow-hidden rounded-[16px] bg-white/6">
-                        {item.poster_path ? (
-                          <Image src={tmdbImg(item.poster_path, "w342") || ""} alt={item.title || item.name || "Top rated"} fill className="object-cover" unoptimized />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[10px] text-white/28">Top</div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="line-clamp-2 text-sm font-semibold text-white">{item.title || item.name}</div>
-                        <div className="mt-2 flex items-center gap-2 text-[11px] text-white/44">
-                          <span>{getReleaseYear(item) || "Now"}</span>
-                          <span>•</span>
-                          <span className="flex items-center gap-1 text-amber-300">
-                            <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
-                            {item.vote_average.toFixed(1)}
-                          </span>
+          <div className="mt-6 space-y-8">
+            {continueWatching.length > 0 && (
+              <section>
+                <GlassSectionHeader title="Continue Watching" subtitle="Resume instantly" />
+                <div className="scrollbar-none flex gap-3 overflow-x-auto pb-1">
+                  {continueWatching.slice(0, 6).map((entry) => (
+                    <button key={`desktop-continue-${entry.item.id}`} onClick={() => handleSelect(entry.item)} className="w-[240px] shrink-0 text-left transition-transform duration-300 hover:-translate-y-1">
+                      <div className="relative aspect-[1.56] overflow-hidden rounded-[26px] border border-white/10 bg-card/70 shadow-[0_18px_32px_rgba(0,0,0,0.24)]">
+                        <Image src={tmdbImg(entry.item.backdrop_path || entry.item.poster_path, "w780") || ""} alt={entry.item.title || entry.item.name || "Continue Watching"} fill className="object-cover" unoptimized />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/10 to-transparent" />
+                        <div className="absolute inset-x-4 bottom-4">
+                          <div className="truncate text-base font-semibold text-white">{entry.item.title || entry.item.name}</div>
+                          <div className="mt-2 h-1.5 rounded-full bg-white/12">
+                            <div className="h-full rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.9)]" style={{ width: `${entry.progress * 100}%` }} />
+                          </div>
+                          <div className="mt-2 text-[11px] uppercase tracking-[0.18em] text-white/48">Resume {entry.progressText}</div>
                         </div>
                       </div>
                     </button>
                   ))}
                 </div>
-              </GlassCard>
-
-              {liveChannels.length > 0 && (
-                <GlassCard className="rounded-[34px] p-5" intensity="strong">
-                  <GlassSectionHeader title="Live Picks" subtitle="M3U" className="mb-4" />
-                  <div className="space-y-3">
-                    {liveChannels.slice(0, 4).map((channel) => (
-                      <LiveTile key={channel.id} channel={channel} onPlay={onPlayChannel} />
-                    ))}
-                  </div>
-                </GlassCard>
-              )}
-            </aside>
+              </section>
+            )}
+            <div className="space-y-8">
+              <Shelf title="New" items={filteredNewReleases.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("new", "New Releases")} size="large" />
+              <Shelf title="Movies" items={filteredPopularMovies.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("movies", "Movies")} size="large" />
+              <Shelf title="Series" items={filteredPopularTV.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("series", "TV Series")} size="large" />
+              <Shelf title="Anime" items={topAnime.slice(0, 12)} onPress={handleSelect} onSeeAll={() => handleOpenBrowse("anime", "Anime")} size="large" />
+            </div>
           </div>
         </GlassCard>
       </div>

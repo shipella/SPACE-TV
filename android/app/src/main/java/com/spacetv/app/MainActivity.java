@@ -1,7 +1,11 @@
 package com.spacetv.app;
 
+import android.media.AudioManager;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -13,6 +17,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PlayerOrientationPlugin.class);
         super.onCreate(savedInstanceState);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -26,7 +31,20 @@ public class MainActivity extends BridgeActivity {
         controller.setAppearanceLightNavigationBars(false);
 
         if (bridge != null && bridge.getWebView() != null) {
-            bridge.getWebView().setBackgroundColor(Color.TRANSPARENT);
+            WebView webView = bridge.getWebView();
+            webView.setBackgroundColor(Color.TRANSPARENT);
+
+            WebSettings settings = webView.getSettings();
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
+            settings.setSupportMultipleWindows(false);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+
+            webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                    return false;
+                }
+            });
         }
     }
 }

@@ -1,8 +1,9 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useProfileStore, type Profile } from "@/store/use-profile-store"
 import { GlassCard } from "@/components/ui/glass-card"
+import { validatePlaylistSource } from "@/lib/profile-playlists"
 import { Link2, ChevronRight, Loader2, Server, User, Lock, Radio } from "lucide-react"
 import { getTrending, tmdbImg } from "@/lib/tmdb"
 import Image from "next/image"
@@ -53,7 +54,37 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [password, setPassword] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState("")
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const { addProfile, profiles } = useProfileStore()
+
+  const handleFileUpload = async (file?: File | null) => {
+    if (!file) return
+    const text = await file.text()
+    if (!text.includes("#EXTM3U") && !text.includes("#EXTINF")) {
+      setError("Invalid M3U file")
+      return
+    }
+
+    const profile: Profile = {
+      id: `profile-${Date.now()}`,
+      name: profileName || file.name.replace(/\.[^.]+$/, "") || "Uploaded Playlist",
+      type: "m3u",
+      playlists: [
+        {
+          id: `playlist-${Date.now()}`,
+          name: profileName || file.name.replace(/\.[^.]+$/, "") || "Playlist 1",
+          url: `local-file://${file.name}`,
+          content: text,
+        },
+      ],
+      m3uUrl: `local-file://${file.name}`,
+      epgUrl: epgUrl.trim(),
+      createdAt: Date.now(),
+      lastUsed: Date.now(),
+    }
+    addProfile(profile)
+    onLogin()
+  }
 
   const handleConnect = async () => {
     setIsLoading(true)
@@ -62,22 +93,19 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       if (tab === "m3u") {
         if (!m3uUrl.trim()) { setError("Please enter an M3U URL"); setIsLoading(false); return }
         
-        const res = await fetch(m3uUrl.trim())
-        if (!res.ok) throw new Error("Could not load playlist")
-        const text = await res.text()
-        
-        if (!text.includes("#EXTM3U") && !text.includes("#EXTINF")) throw new Error("Invalid M3U format")
+        const text = await validatePlaylistSource(m3uUrl.trim())
         const profile: Profile = {
           id: `profile-${Date.now()}`,
           name: profileName || "My Playlist",
           type: "m3u",
           playlists: [
-            {
-              id: `playlist-${Date.now()}`,
-              name: profileName || "Playlist 1",
-              url: m3uUrl.trim(),
-            },
-          ],
+              {
+                id: `playlist-${Date.now()}`,
+                name: profileName || "Playlist 1",
+                url: m3uUrl.trim(),
+                content: text,
+              },
+            ],
           m3uUrl: m3uUrl.trim(),
           epgUrl: epgUrl.trim(),
           createdAt: Date.now(),
@@ -119,7 +147,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             {/* Brand */}
             <div className="flex flex-col items-center gap-2">
               <Image
-                src="/images/spacetv-logo.jpg"
+                src="/images/spacetv-logo.png"
                 alt="Space TV"
                 width={56}
                 height={56}
@@ -263,6 +291,20 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
                         focus:outline-none focus:border-primary/30 transition-colors"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full rounded-full border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm font-medium text-foreground/70 transition-all hover:bg-white/[0.08]"
+                  >
+                    Upload M3U File
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".m3u,.m3u8,text/plain,application/x-mpegURL"
+                    className="hidden"
+                    onChange={(event) => void handleFileUpload(event.target.files?.[0])}
+                  />
                 </>
               ) : (
                 <>

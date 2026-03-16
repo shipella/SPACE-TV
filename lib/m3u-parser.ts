@@ -17,6 +17,33 @@ export interface ParsedPlaylist {
   groups: string[]
 }
 
+function normalizePlaylistUrl(url: string) {
+  return url
+    .replace(/\[deviceID\]/gi, "spacetv-device")
+    .replace(/\[LIMITED_AD_TRACKING\]/gi, "0")
+    .replace(/\[PPID\]/gi, "spacetv")
+    .replace(/\[app_bundle\]/gi, "com.spacetv.app")
+    .replace(/\[IFA_TYPE\]/gi, "aaid")
+    .replace(/\[IFA\]/gi, "00000000-0000-0000-0000-000000000000")
+    .replace(/\[IS_LAT\]/gi, "0")
+    .replace(/\[LAT\]/gi, "0")
+    .replace(/\[LON\]/gi, "0")
+    .replace(/\[OS\]/gi, "android")
+    .replace(/\[OS_VERSION\]/gi, "14")
+    .replace(/\[AMZN_APP_ID\]/gi, "spacetv")
+    .replace(/\[APP_VERSION\]/gi, "1.0.0")
+    .replace(/\[publica_site_id\]/gi, "spacetv")
+    .replace(/\[content_language\]/gi, "en")
+    .replace(/\[content_rating\]/gi, "NR")
+    .replace(/\[IAB_content_category\]/gi, "IAB1")
+    .replace(/\[content_genre\]/gi, "Entertainment")
+    .replace(/\[CONTENT_IMDB_GENRE\]/gi, "Entertainment")
+    .replace(/\[device_make\]/gi, "Android")
+    .replace(/\[device_model\]/gi, "SpaceTV")
+    .replace(/\[PLATFORM\]/gi, "android")
+    .replace(/\[app_store_url\]/gi, "https://spacetv.app")
+}
+
 export function parseM3U(content: string, options?: { playlistId?: string; playlistName?: string }): ParsedPlaylist {
   const lines = content.split("\n").map((l) => l.trim())
   const channels: Channel[] = []
@@ -58,13 +85,14 @@ export function parseM3U(content: string, options?: { playlistId?: string; playl
       }
 
       if (url) {
+        const normalizedUrl = normalizePlaylistUrl(url)
         groupSet.add(group)
         channels.push({
           id: `ch-${channels.length}-${Date.now()}`,
           name,
           logo,
           group,
-          url,
+          url: normalizedUrl,
           tvgId: tvgIdMatch?.[1] || undefined,
           tvgName: tvgNameMatch?.[1] || undefined,
           isLive: true,

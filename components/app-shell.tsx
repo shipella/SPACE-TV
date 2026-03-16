@@ -14,8 +14,10 @@ import { M3UProfileScreen } from "@/components/profile/m3u-profile-screen"
 import { SearchScreen } from "@/components/search/search-screen"
 import { VideoPlayer } from "@/components/player/video-player"
 import { StreamingPlayer } from "@/components/player/streaming-player"
+import { YouTubePlayer } from "@/components/player/youtube-player"
 import { BottomNav, type NavTab } from "@/components/navigation/bottom-nav"
 import { SportsScreen } from "@/components/sports/sports-screen"
+import { Toaster } from "@/components/ui/toaster"
 import { AuroraBackground } from "@/components/ui/aurora-background"
 import { usePlayerStore } from "@/store/use-player-store"
 import { useProfileStore } from "@/store/use-profile-store"
@@ -37,10 +39,14 @@ export function AppShell() {
     goBack,
     currentWatchItem,
     isStreaming,
+    currentTrailer,
+    isTrailerPlaying,
     playNextInQueue,
     autoNextEpisodeEnabled,
     setEpgUrl,
     stopStreaming,
+    stopTrailer,
+    setSearchFavoritesOnly,
   } = usePlayerStore()
   const activeProfileId = useProfileStore((s) => s.activeProfileId)
   const activeProfile = useProfileStore((s) => s.getActiveProfile())
@@ -91,19 +97,28 @@ export function AppShell() {
     setActiveTab(tab)
     if (tab === "home") navigateTo("home")
     else if (tab === "livetv") navigateTo("livetv")
-    else if (tab === "search") navigateTo("search")
+    else if (tab === "favorites") {
+      setSearchFavoritesOnly(true)
+      navigateTo("search")
+    }
     else if (tab === "sports") navigateTo("sports")
     else if (tab === "settings") navigateTo("settings")
-  }, [navigateTo])
+  }, [navigateTo, setSearchFavoritesOnly])
 
   const handleOpenSettings = useCallback(() => {
     setActiveTab("settings")
     navigateTo("settings")
   }, [navigateTo])
   const handleOpenSearch = useCallback(() => {
-    setActiveTab("search")
+    setActiveTab("home")
+    setSearchFavoritesOnly(false)
     navigateTo("search")
-  }, [navigateTo])
+  }, [navigateTo, setSearchFavoritesOnly])
+  const handleOpenFavorites = useCallback(() => {
+    setActiveTab("favorites")
+    setSearchFavoritesOnly(true)
+    navigateTo("search")
+  }, [navigateTo, setSearchFavoritesOnly])
   const handleOpenProfile = useCallback(() => navigateTo("profile"), [navigateTo])
 
   const handleBack = useCallback(() => {
@@ -150,6 +165,11 @@ export function AppShell() {
         return
       }
 
+      if (isTrailerPlaying) {
+        stopTrailer()
+        return
+      }
+
       if (currentView !== "home") {
         handleBack()
         return
@@ -163,7 +183,7 @@ export function AppShell() {
     return () => {
       void removeListener?.remove()
     }
-  }, [currentView, handleBack, isStreaming, playerChannel, stopStreaming])
+  }, [currentView, handleBack, isStreaming, isTrailerPlaying, playerChannel, stopStreaming, stopTrailer])
 
   // Startup
   if (screen === "startup") {
@@ -210,6 +230,7 @@ export function AppShell() {
             onPlayChannel={handlePlayChannel}
             onOpenSettings={handleOpenSettings}
             onOpenSearch={handleOpenSearch}
+            onOpenFavorites={handleOpenFavorites}
           />
         )
     }
@@ -236,7 +257,7 @@ export function AppShell() {
       </div>
 
       {/* Bottom nav - hidden during video playback */}
-      {!playerChannel && !isStreaming && (
+      {!playerChannel && !isStreaming && !isTrailerPlaying && (
         <BottomNav
           activeTab={activeTab}
           onTabChange={handleTabChange}
@@ -263,6 +284,11 @@ export function AppShell() {
           onClose={stopStreaming}
         />
       )}
+
+      {isTrailerPlaying && currentTrailer && (
+        <YouTubePlayer videoId={currentTrailer.videoId} title={currentTrailer.title} onClose={stopTrailer} />
+      )}
+      <Toaster />
     </div>
   )
 }
