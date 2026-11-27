@@ -9,10 +9,12 @@ export interface PlayerQualityOption {
 
 interface UsePlayerStateOptions {
   autoHideDelay?: number
+  embed?: boolean
 }
 
 export function usePlayerState(options: UsePlayerStateOptions = {}) {
   const autoHideDelay = options.autoHideDelay ?? 3200
+  const embed = options.embed ?? false
   const hideTimerRef = useRef<number | null>(null)
 
   const [showControls, setShowControls] = useState(true)
@@ -38,7 +40,7 @@ export function usePlayerState(options: UsePlayerStateOptions = {}) {
   const scheduleHide = useCallback(() => {
     clearHideTimer()
 
-    if (!isPlaying || showSettings || showVolumeSlider) {
+    if ((!isPlaying && !embed) || showSettings || showVolumeSlider) {
       return
     }
 
@@ -46,7 +48,7 @@ export function usePlayerState(options: UsePlayerStateOptions = {}) {
       setShowControls(false)
       setShowVolumeSlider(false)
     }, autoHideDelay)
-  }, [autoHideDelay, clearHideTimer, isPlaying, showSettings, showVolumeSlider])
+  }, [autoHideDelay, clearHideTimer, embed, isPlaying, showSettings, showVolumeSlider])
 
   const registerInteraction = useCallback(() => {
     setShowControls(true)

@@ -139,7 +139,7 @@ interface GlassChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 export function GlassChip({ className, active, children, icon, ...props }: GlassChipProps) {
   return (
-    <GlassButton variant={active ? "primary" : "ghost"} className={cn("min-h-10 px-4 py-2.5 text-sm font-medium", className)} {...props}>
+    <GlassButton variant={active ? "primary" : "ghost"} className={cn("px-3 py-1.5 text-xs font-medium", className)} {...props}>
       {icon}
       {children}
     </GlassButton>
@@ -151,10 +151,9 @@ interface GlassModalProps {
   onClose?: () => void
   children: React.ReactNode
   className?: string
-  align?: "bottom" | "center"
 }
 
-export function GlassModal({ open, onClose, children, className, align = "bottom" }: GlassModalProps) {
+export function GlassModal({ open, onClose, children, className }: GlassModalProps) {
   const reducedMotion = useReducedMotion()
 
   return (
@@ -164,7 +163,7 @@ export function GlassModal({ open, onClose, children, className, align = "bottom
           initial={reducedMotion ? undefined : { opacity: 0, backdropFilter: "blur(0px)" }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className={cn("fixed inset-0 z-50 flex justify-center bg-black/42 p-4 backdrop-blur-md", align === "center" ? "items-center" : "items-end")}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/42 p-4 backdrop-blur-md"
           onClick={onClose}
         >
           <motion.div

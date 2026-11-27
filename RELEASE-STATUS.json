@@ -1,0 +1,34 @@
+[
+  {
+    "repo": "SPACE-TV",
+    "filename": "SpaceTv-Mobile.apk",
+    "verified": false,
+    "reasons": [
+      "Embedded credential pattern in 1 package members; requires owner review/rebuild",
+      "Does not verify with the standing Shipella upload certificate"
+    ],
+    "bytes": 60242707,
+    "sha256": "4d1b7c145bb8bd2740d81c000fd5888205a0ee21a4c5d973165dc9f30190cef3",
+    "signatureValid": true,
+    "signer": "CN=Brian Shipella, OU=Developer, O=Brian Shipella, L=Tanzania, ST=Tanzania, C=TZ",
+    "package": "com.spacetv.app",
+    "versionCode": "1",
+    "version": "1.0"
+  },
+  {
+    "repo": "SPACE-TV",
+    "filename": "SpaceTv-Flutter.apk",
+    "verified": false,
+    "reasons": [
+      "Embedded credential pattern in 3 package members; requires owner review/rebuild",
+      "Does not verify with the standing Shipella upload certificate"
+    ],
+    "bytes": 64745620,
+    "sha256": "20241fa02fa1b4530ff44e9429384f87325780911bb4b91f4a8831b947fe8c2a",
+    "signatureValid": true,
+    "signer": "C=US, O=Android, CN=Android Debug",
+    "package": "com.spacetv.app",
+    "versionCode": "4",
+    "version": "1.4.0"
+  }
+]

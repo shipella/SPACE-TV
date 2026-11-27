@@ -16,33 +16,7 @@ import { usePlayerStore } from "@/store/use-player-store"
 import type { Channel } from "@/lib/m3u-parser"
 
 const SPORTS_KEYWORDS = ["sport", "football", "soccer", "nba", "nfl", "boxing", "ufc", "espn", "bein", "sky sports", "tennis", "cricket"]
-const SPORTS_BANNER = "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&w=1600&q=80"
-
-const COUNTRY_TO_FLAG_CODE: Record<string, string> = {
-  england: "gb-eng",
-  usa: "us",
-  tanzania: "tz",
-  spain: "es",
-  germany: "de",
-  italy: "it",
-  france: "fr",
-  portugal: "pt",
-  argentina: "ar",
-  brazil: "br",
-}
-
-function getFallbackFlagUrl(countrySlug: string, country: string) {
-  const code = COUNTRY_TO_FLAG_CODE[countrySlug.toLowerCase()] || COUNTRY_TO_FLAG_CODE[country.toLowerCase()] || "un"
-  return code === "un" ? `https://ui-avatars.com/api/?name=${encodeURIComponent(country)}&background=111827&color=ffffff&size=64` : `https://flagcdn.com/w80/${code}.png`
-}
-
-function getFallbackFaceUrl(name: string) {
-  return `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=0f172a&color=ffffff&size=128`
-}
-
-function getFallbackTeamBadgeUrl(name: string) {
-  return `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=111827&color=ffffff&size=128&rounded=true`
-}
+const SPORTS_BANNER = "https://images.unsplash.com/photo-1547347298-4074fc3086f0?auto=format&fit=crop&w=1600&q=80"
 
 const FALLBACK_MATCHES: LiveScoreMatch[] = [
   {
@@ -104,7 +78,7 @@ function fallbackPlayers(teamName: string, side: "home" | "away"): LiveScoreLine
       y: side === "home" ? 100 - yBase : yBase,
       portraitUrl: null,
       shirtUrl: null,
-      teamBadgeUrl: getFallbackTeamBadgeUrl(teamName),
+      teamBadgeUrl: null,
     }
   })
 }
@@ -117,7 +91,7 @@ function TeamBadge({ name }: { name: string }) {
 function PlayerChip({ player }: { player: LiveScoreLineupPlayer }) {
   const [imageFailed, setImageFailed] = useState(false)
   const initials = player.shortName.split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase()
-  const avatarSrc = !imageFailed ? player.portraitUrl || player.shirtUrl || player.teamBadgeUrl || getFallbackFaceUrl(player.name) : player.shirtUrl || player.teamBadgeUrl || getFallbackFaceUrl(player.name)
+  const avatarSrc = !imageFailed ? player.portraitUrl || player.shirtUrl || player.teamBadgeUrl : player.shirtUrl || player.teamBadgeUrl || null
 
   return (
     <div className="absolute -translate-x-1/2 -translate-y-1/2 text-center" style={{ left: `${player.x}%`, top: `${player.y}%` }}>
@@ -226,8 +200,8 @@ export function SportsScreen({ onPlayChannel }: SportsScreenProps) {
       <div className="screen-sheen" />
 
       <div className="px-5">
-          <div className="relative overflow-hidden rounded-[28px] bg-[#0a111d]">
-            <div className="relative aspect-[2.6] lg:aspect-[3.1]">
+        <div className="relative overflow-hidden rounded-[28px] bg-[#0a111d]">
+          <div className="relative aspect-[2.1]">
             <Image src={SPORTS_BANNER} alt="Sports banner" fill className="object-cover" unoptimized />
             <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(4,10,18,0.12),rgba(4,10,18,0.18)_35%,rgba(4,10,18,0.92)_100%)]" />
             <div className="absolute inset-x-0 bottom-0 p-4">
@@ -281,7 +255,7 @@ export function SportsScreen({ onPlayChannel }: SportsScreenProps) {
               >
                 <div className="mb-3 flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/48">
                   <div className="flex min-w-0 items-center gap-2">
-                     <img src={match.flagUrl || getFallbackFlagUrl(match.countrySlug, match.country)} alt={match.country} className="h-5 w-5 shrink-0 rounded-full object-cover" crossOrigin="anonymous" onError={(event) => { event.currentTarget.src = getFallbackFlagUrl(match.countrySlug, match.country) }} />
+                    <img src={match.flagUrl} alt={match.country} className="h-5 w-5 shrink-0 rounded-full object-cover" crossOrigin="anonymous" />
                     <span className="truncate">{match.country}</span>
                     <span className="text-white/28">/</span>
                     <span className="truncate">{match.competition}</span>

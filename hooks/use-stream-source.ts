@@ -13,6 +13,7 @@ interface UseStreamSourceResult {
 export function useStreamSource(watchItem: WatchItem | null, workerUrlOverride?: string | null): UseStreamSourceResult {
   const [source, setSource] = useState<StreamSource | null>(null)
   const [state, setState] = useState<ResolveStreamState>({ status: "idle" })
+  const [attemptOffset, setAttemptOffset] = useState(0)
 
   const request = useMemo(
     () => watchItem ? {
@@ -27,7 +28,7 @@ export function useStreamSource(watchItem: WatchItem | null, workerUrlOverride?:
     [watchItem],
   )
 
-  const reload = useCallback(async () => {
+  const load = useCallback(async (offset: number) => {
     if (!request) {
       setSource(null)
       setState({ status: "idle" })
@@ -37,7 +38,7 @@ export function useStreamSource(watchItem: WatchItem | null, workerUrlOverride?:
     setState({ status: "resolving" })
 
     try {
-      const nextSource = await resolvePreferredSource(request, workerUrlOverride)
+      const nextSource = await resolvePreferredSource(request, offset)
       setState({ status: "loading-provider" })
 
       setSource(nextSource)
@@ -51,9 +52,21 @@ export function useStreamSource(watchItem: WatchItem | null, workerUrlOverride?:
     }
   }, [request, workerUrlOverride])
 
+  const reload = useCallback(async () => {
+    if (!request) {
+      await load(0)
+      return
+    }
+
+    const nextOffset = request.mediaType === "anime" ? attemptOffset + 1 : attemptOffset
+    setAttemptOffset(nextOffset)
+    await load(nextOffset)
+  }, [attemptOffset, load, request])
+
   useEffect(() => {
-    void reload()
-  }, [reload])
+    setAttemptOffset(0)
+    void load(0)
+  }, [load, request])
 
   return { source, state, reload }
 }

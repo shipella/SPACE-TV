@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import { motion } from "framer-motion"
-import { ChevronDown, Heart, Search, SlidersHorizontal, Star, Tv, X } from "lucide-react"
+import { Check, ChevronDown, Clock, Heart, Search, SlidersHorizontal, Star, Tv, X } from "lucide-react"
 import { PosterCard } from "@/components/home/poster-card"
 import {
   GlassButton,
@@ -16,13 +16,18 @@ import {
 import { t } from "@/lib/app-language"
 import type { Channel } from "@/lib/m3u-parser"
 import {
+  discoverByProvider,
   discoverMovies,
+  discoverRecent,
+  discoverTV,
   getMovieDetails,
   getReleaseYear,
   getTrending,
   getTVDetails,
-   searchMulti,
+  searchMovies,
+  searchTV,
   tmdbImg,
+  WATCH_PROVIDERS,
   type TMDBDetail,
   type TMDBMovie,
 } from "@/lib/tmdb"
@@ -30,12 +35,12 @@ import { getFavorites } from "@/lib/user-data"
 import { usePlayerStore } from "@/store/use-player-store"
 
 interface SearchScreenProps {
-  onBack?: () => void
+  onBack: () => void
   onPlayChannel: (channel: Channel) => void
 }
 
 const QUICK_FILTERS = ["All", "Adventure", "Comedy", "Fantasy"]
-const CONTENT_TYPES = ["All", "Movies", "Series", "TV shows"] as const
+const CONTENT_TYPES = ["Movies", "Series", "TV shows"] as const
 const GENRE_NAME_TO_ID: Record<string, number> = {
   Action: 28,
   Adventure: 12,
@@ -47,48 +52,11 @@ const GENRE_NAME_TO_ID: Record<string, number> = {
   Romance: 10749,
 }
 const GENRES = Object.keys(GENRE_NAME_TO_ID)
-const CURRENT_YEAR = new Date().getFullYear()
-const YEARS = ["All years", `${CURRENT_YEAR} - ${CURRENT_YEAR - 3}`, `${CURRENT_YEAR - 4} - ${CURRENT_YEAR - 7}`, `${CURRENT_YEAR - 8} - 2010`, "Before 2010"]
-
-function getItemYear(item: TMDBMovie) {
-  const value = item.release_date || item.first_air_date || ""
-  return Number(value.slice(0, 4)) || 0
-}
-
-function matchesYearBucket(item: TMDBMovie, bucket: string) {
-  if (bucket === "All years") return true
-  const year = getItemYear(item)
-  if (!year) return false
-
-  if (bucket === "Before 2010") {
-    return year < 2010
-  }
-
-  const match = bucket.match(/(\d{4})\s*-\s*(\d{4})/)
-  if (!match) return true
-
-  const upper = Number(match[1])
-  const lower = Number(match[2])
-  return year <= upper && year >= lower
-}
-
-function getSearchRank(item: TMDBMovie, query: string) {
-  const normalizedQuery = query.trim().toLowerCase()
-  const title = (item.title || item.name || "").toLowerCase()
-  let score = item.popularity || 0
-
-  if (title === normalizedQuery) score += 1000
-  else if (title.startsWith(normalizedQuery)) score += 600
-  else if (title.includes(normalizedQuery)) score += 300
-
-  score += Math.max(0, 10 - title.indexOf(normalizedQuery))
-  score += item.vote_average || 0
-  return score
-}
+const YEARS = ["2025 - 2022", "2021 - 2018", "2017 - 2010", "Before 2010"]
 
 function FilterChip({ label, active, onClick, icon }: { label: string; active: boolean; onClick: () => void; icon?: React.ReactNode }) {
   return (
-    <GlassChip active={active} onClick={onClick} className="whitespace-nowrap">
+    <GlassChip active={active} onClick={onClick} className="whitespace-nowrap px-2.5 py-1 text-xs">
       {icon}
       {label}
     </GlassChip>
@@ -160,7 +128,7 @@ function FavoriteChannelCard({ channel, onPlay }: { channel: Channel; onPlay: (c
 }
 
 export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenProps) {
-  const { setSelectedContent, navigateTo, favorites, playlist, viewMode, appLanguage, searchFavoritesOnly, setSearchFavoritesOnly } = usePlayerStore()
+  const { setSelectedContent, navigateTo, favorites, playlist, viewMode, appLanguage } = usePlayerStore()
   const [query, setQuery] = useState("")
   const [loading, setLoading] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
@@ -169,14 +137,18 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
   const [results, setResults] = useState<TMDBMovie[]>([])
   const [favoriteTitles, setFavoriteTitles] = useState<TMDBMovie[]>([])
   const [selectedQuick, setSelectedQuick] = useState("All")
-  const [selectedContentType, setSelectedContentType] = useState<string>("All")
-  const [selectedGenres, setSelectedGenres] = useState<string[]>([])
+  const [selectedContentType, setSelectedContentType] = useState<string>("Movies")
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(["Adventure", "Comedy", "Fantasy"])
   const [selectedYear, setSelectedYear] = useState(YEARS[0])
   const [sortBy, setSortBy] = useState("popularity.desc")
-  const [ratingRange, setRatingRange] = useState<[number, number]>([0, 10])
+  const [ratingRange, setRatingRange] = useState<[number, number]>([2, 10])
   const [onlyUnviewed, setOnlyUnviewed] = useState(false)
   const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [recent, setRecent] = useState(false)
+  const [selectedProvider, setSelectedProvider] = useState<number | null>(null)
   const debounceRef = useRef<number | null>(null)
+
+  const discoveryActive = recent || selectedProvider !== null || selectedQuick !== "All"
 
   useEffect(() => {
     getTrending("all", "day")
@@ -218,39 +190,20 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
     }
   }, [favoritesOnly, refreshFavoriteTitles])
 
-  useEffect(() => {
-    if (!searchFavoritesOnly) return
-    setFavoritesOnly(true)
-    setSearchFavoritesOnly(false)
-  }, [searchFavoritesOnly, setSearchFavoritesOnly])
-
   const applyClientFilters = useCallback(
     (items: TMDBMovie[]) => {
       let filtered = items.filter((item) => {
         const matchesGenres = selectedGenres.length === 0 || item.genre_ids?.some((id) => selectedGenres.map((genre) => GENRE_NAME_TO_ID[genre]).includes(id))
         const matchesRating = item.vote_average >= ratingRange[0] && item.vote_average <= ratingRange[1]
         const isSeries = Boolean(item.first_air_date || item.media_type === "tv")
-        const matchesYear = matchesYearBucket(item, selectedYear)
-        const matchesType = selectedContentType === "All"
-          ? true
-          : selectedContentType === "Movies"
-            ? !isSeries
-            : isSeries
-        return matchesGenres && matchesRating && matchesType && matchesYear
+        const matchesType = selectedContentType === "Movies" ? !isSeries : isSeries
+        return matchesGenres && matchesRating && matchesType
       })
-
-      if (onlyUnviewed && typeof window !== "undefined") {
-        filtered = filtered.filter((item) => {
-          const movieKey = `continue:movie:${item.id}`
-          const tvKey = `continue:tv:${item.id}:1:1`
-          return !window.localStorage.getItem(movieKey) && !window.localStorage.getItem(tvKey)
-        })
-      }
 
       filtered = [...filtered].sort((a, b) => sortBy === "vote_average.desc" ? b.vote_average - a.vote_average : (b.popularity || 0) - (a.popularity || 0))
       return filtered
     },
-    [onlyUnviewed, ratingRange, selectedContentType, selectedGenres, selectedYear, sortBy],
+    [ratingRange, selectedContentType, selectedGenres, sortBy],
   )
 
   const runSearch = useCallback(
@@ -262,28 +215,16 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
 
       setLoading(true)
       try {
-        const pages = [1, 2, 3, 4, 5]
-        const responses = await Promise.all(pages.map((page) => searchMulti(value.trim(), page).catch(() => ({ results: [] }))))
-        const combined = responses
-          .flatMap((response) => response.results)
-          .filter((item) => item.media_type === "movie" || item.media_type === "tv" || item.first_air_date || item.release_date)
-
-        const seen = new Set<number>()
-        const unique = combined.filter((item) => {
-          if (seen.has(item.id)) return false
-          seen.add(item.id)
-          return true
-        })
-        .sort((left, right) => getSearchRank(right, value) - getSearchRank(left, value))
-
-        setResults(applyClientFilters(unique))
+        const isMovie = selectedContentType !== "TV shows" && selectedContentType !== "Series"
+        const data = isMovie ? await searchMovies(value.trim()) : await searchTV(value.trim())
+        setResults(applyClientFilters(data.results))
       } catch {
         setResults([])
       } finally {
         setLoading(false)
       }
     },
-    [applyClientFilters],
+    [applyClientFilters, selectedContentType],
   )
 
   const handleQueryChange = (value: string) => {
@@ -300,15 +241,57 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
   }
 
   useEffect(() => {
-    if (selectedQuick === "All" || favoritesOnly) {
-      if (query.trim().length < 2) setResults([])
+    if (favoritesOnly) return
+    if (query.trim().length >= 2) return
+
+    if (!discoveryActive) {
+      setResults([])
+      return
+    }
+
+    let cancelled = false
+    setLoading(true)
+
+    const isMovieType = selectedContentType !== "TV shows" && selectedContentType !== "Series"
+    const params: Record<string, string> = {}
+
+    if (selectedProvider !== null) {
+      params["with_watch_providers"] = String(selectedProvider)
+      params["watch_region"] = "US"
+      if (recent) {
+        params.sort_by = isMovieType ? "primary_release_date.desc" : "first_air_date.desc"
+        params["vote_count.gte"] = "50"
+      }
+      const genre = selectedQuick !== "All" ? String(GENRE_NAME_TO_ID[selectedQuick] || "") : ""
+      if (genre) params.with_genres = genre
+
+      const fetchFn = isMovieType ? discoverMovies : discoverByProvider
+      fetchFn(params)
+        .then((data) => { if (!cancelled) setResults(applyClientFilters(data.results)) })
+        .catch(() => { if (!cancelled) setResults([]) })
+        .finally(() => { if (!cancelled) setLoading(false) })
+      return
+    }
+
+    if (recent) {
+      params.sort_by = isMovieType ? "primary_release_date.desc" : "first_air_date.desc"
+      params["vote_count.gte"] = "50"
+      const genre = selectedQuick !== "All" ? String(GENRE_NAME_TO_ID[selectedQuick] || "") : ""
+      if (genre) params.with_genres = genre
+
+      const fetchFn = isMovieType ? discoverRecent : discoverTV
+      fetchFn(params)
+        .then((data) => { if (!cancelled) setResults(applyClientFilters(data.results)) })
+        .catch(() => { if (!cancelled) setResults([]) })
+        .finally(() => { if (!cancelled) setLoading(false) })
       return
     }
 
     discoverMovies({ with_genres: String(GENRE_NAME_TO_ID[selectedQuick] || "") })
-      .then((data) => setResults(applyClientFilters(data.results)))
-      .catch(() => {})
-  }, [applyClientFilters, favoritesOnly, query, selectedQuick])
+      .then((data) => { if (!cancelled) setResults(applyClientFilters(data.results)) })
+      .catch(() => { if (!cancelled) setResults([]) })
+      .finally(() => { if (!cancelled) setLoading(false) })
+  }, [applyClientFilters, discoveryActive, favoritesOnly, query, recent, selectedContentType, selectedProvider, selectedQuick])
 
   const favoriteChannels = useMemo(() => {
     const channels = playlist?.channels || []
@@ -335,9 +318,9 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
 
   const visibleCards = useMemo(() => {
     if (favoritesOnly) return visibleFavoriteTitles
-    const base = query.trim().length >= 2 ? results : selectedQuick !== "All" && results.length > 0 ? results : curated
+    const base = query.trim().length >= 2 ? results : discoveryActive && results.length > 0 ? results : curated
     return applyClientFilters(base)
-  }, [applyClientFilters, curated, favoritesOnly, query, results, selectedQuick, visibleFavoriteTitles])
+  }, [applyClientFilters, curated, discoveryActive, favoritesOnly, query, results, visibleFavoriteTitles])
 
   return (
     <div className="relative flex flex-1 flex-col overflow-y-auto pb-32 pt-5 safe-area-top">
@@ -358,15 +341,33 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
           </button>
         </div>
 
-        <div className="scrollbar-none mt-4 flex gap-3 overflow-x-auto pb-1">
-          <FilterChip label={t(appLanguage, "favorites")} active={favoritesOnly} onClick={() => void setFavoritesOnly((value) => !value)} icon={<Heart className={favoritesOnly ? "h-4 w-4 fill-current" : "h-4 w-4"} />} />
-          {QUICK_FILTERS.map((filter) => (
-            <FilterChip key={filter} label={filter} active={selectedQuick === filter} onClick={() => setSelectedQuick(filter)} />
-          ))}
+        <div className="mt-3 flex flex-col gap-2">
+          <div className="scrollbar-none flex gap-1.5 overflow-x-auto pb-1">
+            <FilterChip label={t(appLanguage, "favorites")} active={favoritesOnly} onClick={() => void setFavoritesOnly((value) => !value)} icon={<Heart className={favoritesOnly ? "h-3.5 w-3.5 fill-current" : "h-3.5 w-3.5"} />} />
+            <FilterChip label="Recent" active={recent} onClick={() => setRecent((value) => !value)} icon={<Clock className={recent ? "h-3.5 w-3.5" : "h-3.5 w-3.5"} />} />
+            {QUICK_FILTERS.map((filter) => (
+              <FilterChip key={filter} label={filter} active={selectedQuick === filter} onClick={() => setSelectedQuick(filter)} />
+            ))}
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[11px] uppercase tracking-[0.2em] text-white/38">Where to watch</div>
+            <div className="scrollbar-none flex gap-1.5 overflow-x-auto pb-1">
+              {WATCH_PROVIDERS.map((provider) => (
+                <FilterChip
+                  key={provider.id}
+                  label={provider.label}
+                  active={selectedProvider === provider.id}
+                  onClick={() => setSelectedProvider((current) => (current === provider.id ? null : provider.id))}
+                  icon={selectedProvider === provider.id ? <Check className="h-3.5 w-3.5" /> : undefined}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
-      {!favoritesOnly && query.trim().length < 2 && featured && (
+      {!favoritesOnly && !discoveryActive && query.trim().length < 2 && featured && (
         <div className="px-5 pt-5">
           <button onClick={() => handleSelect(featured)} className="relative block w-full overflow-hidden rounded-[30px] border border-white/8 bg-[#1e2419] shadow-[0_24px_40px_rgba(0,0,0,0.24)]">
             <div className="relative aspect-[1.78]">
@@ -422,7 +423,7 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
           </>
         ) : (
           <>
-            {query.trim().length < 2 && selectedQuick === "All" && (
+            {query.trim().length < 2 && !discoveryActive && (
               <>
                 <div>
                   <GlassSectionHeader title="New" subtitle="Discovery" action={<span className="text-[15px] text-white/42">See all</span>} />
@@ -444,7 +445,7 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
               </>
             )}
 
-            {(query.trim().length >= 2 || selectedQuick !== "All") && (
+            {(query.trim().length >= 2 || discoveryActive) && (
               <>
                 {viewMode === "grid" ? (
                   <div className="grid grid-cols-3 gap-x-3 gap-y-6 pb-3">
@@ -467,20 +468,20 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
         {loading && <div className="pb-10 text-center text-sm text-white/56">Searching...</div>}
       </div>
 
-      <GlassModal open={showFilters} onClose={() => setShowFilters(false)} className="max-h-[calc(100vh-3rem)] max-w-none overflow-hidden rounded-t-[36px] border-t border-white/10 p-0 sm:max-w-2xl">
-        <div className="flex max-h-[calc(100vh-3rem)] flex-col">
-          <div className="overflow-y-auto px-4 pb-6 pt-4 sm:px-5">
-            <div className="mb-4 flex items-center justify-between">
+      <GlassModal open={showFilters} onClose={() => setShowFilters(false)} className="max-w-none rounded-t-[36px] border-t border-white/10 px-5 pb-8 pt-5 sm:max-w-2xl">
+            <div className="mb-5 flex items-center justify-between">
               <h2 className="text-[32px] font-semibold tracking-[-0.04em] text-white">Filters</h2>
               <div className="flex items-center gap-5">
                 <GlassButton onClick={() => {
                   setSelectedGenres([])
-                  setSelectedContentType("All")
+                  setSelectedContentType("Movies")
                   setSelectedYear(YEARS[0])
                   setSortBy("popularity.desc")
-                  setRatingRange([0, 10])
+                  setRatingRange([2, 10])
                   setOnlyUnviewed(false)
                   setFavoritesOnly(false)
+                  setRecent(false)
+                  setSelectedProvider(null)
                 }} variant="ghost" className="px-4 py-2 text-[15px]">
                   Clear all
                 </GlassButton>
@@ -490,13 +491,13 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
               </div>
             </div>
 
-            <div className="space-y-6">
+            <div className="space-y-8">
               <div>
                 <div className="mb-3 flex items-center justify-between">
                   <h3 className="text-[17px] font-medium text-white">Content</h3>
                   <span className="text-[15px] text-white/38">View all</span>
                 </div>
-                <div className="scrollbar-none flex gap-2 overflow-x-auto pb-1">
+                <div className="scrollbar-none flex gap-3 overflow-x-auto pb-1">
                   {CONTENT_TYPES.map((type) => (
                     <FilterChip key={type} label={type} active={selectedContentType === type} onClick={() => setSelectedContentType(type)} />
                   ))}
@@ -508,7 +509,7 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
                   <h3 className="text-[17px] font-medium text-white">Genres</h3>
                   <span className="text-[15px] text-white/38">Expand</span>
                 </div>
-                <div className="flex flex-wrap gap-2.5">
+                <div className="flex flex-wrap gap-3">
                   {GENRES.map((genre) => (
                     <FilterChip key={genre} label={genre} active={selectedGenres.includes(genre)} onClick={() => setSelectedGenres((current) => current.includes(genre) ? current.filter((item) => item !== genre) : [...current, genre])} />
                   ))}
@@ -552,28 +553,23 @@ export function SearchScreen({ onBack: _onBack, onPlayChannel }: SearchScreenPro
                 <GlassButton onClick={() => setOnlyUnviewed((value) => !value)} variant={onlyUnviewed ? "primary" : "ghost"} className="min-w-[90px] justify-center px-4 py-2.5">{onlyUnviewed ? "On" : "Off"}</GlassButton>
               </div>
 
+              <GlassButton
+                onClick={() => {
+                  setShowFilters(false)
+                  if (query.trim()) {
+                    void runSearch(query)
+                  } else if (selectedGenres[0]) {
+                    discoverMovies({ with_genres: String(GENRE_NAME_TO_ID[selectedGenres[0]]) })
+                      .then((data) => setResults(applyClientFilters(data.results)))
+                      .catch(() => {})
+                  }
+                }}
+                variant="primary"
+                className="w-full justify-center rounded-[24px] px-6 py-5 text-[18px]"
+              >
+                Show {visibleCards.length || visibleFavoriteTitles.length || visibleFavoriteChannels.length || 0} results
+              </GlassButton>
             </div>
-          </div>
-
-          <div className="border-t border-white/10 bg-[#0a1018]/94 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 backdrop-blur-xl sm:px-5">
-            <GlassButton
-              onClick={() => {
-                setShowFilters(false)
-                if (query.trim()) {
-                  void runSearch(query)
-                } else if (selectedGenres[0]) {
-                  discoverMovies({ with_genres: String(GENRE_NAME_TO_ID[selectedGenres[0]]) })
-                    .then((data) => setResults(applyClientFilters(data.results)))
-                    .catch(() => {})
-                }
-              }}
-              variant="primary"
-              className="w-full justify-center rounded-[22px] px-5 py-4 text-base"
-            >
-              Show {visibleCards.length || visibleFavoriteTitles.length || visibleFavoriteChannels.length || 0} results
-            </GlassButton>
-          </div>
-        </div>
       </GlassModal>
     </div>
   )

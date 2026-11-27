@@ -4,6 +4,7 @@ import Hls from "hls.js"
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
 import type { StreamSource } from "@/lib/stream/resolver"
 import type { PlayerQualityOption } from "@/components/player/usePlayerState"
+import { Capacitor } from "@capacitor/core"
 
 interface EmbeddedPlayerState {
   currentTime?: number
@@ -12,25 +13,6 @@ interface EmbeddedPlayerState {
   buffered?: number
   qualities?: PlayerQualityOption[]
   selectedQuality?: number
-}
-
-interface EmbeddedPlayerApi {
-  play?: () => Promise<void> | void
-  pause?: () => void
-  toggle?: () => Promise<void> | void
-  seekBy?: (seconds: number) => void
-  setCurrentTime?: (seconds: number) => void
-  setMuted?: (muted: boolean) => void
-  setVolume?: (volume: number) => void
-  setPlaybackRate?: (rate: number) => void
-  setQuality?: (quality: number) => void
-  getState?: () => EmbeddedPlayerState | null
-}
-
-declare global {
-  interface Window {
-    __SPACE_TV_PLAYER__?: EmbeddedPlayerApi
-  }
 }
 
 export interface PlayerViewportHandle {
@@ -55,6 +37,7 @@ interface PlayerViewportProps {
   onError: (message: string | null) => void
   onStateChange: (snapshot: EmbeddedPlayerState) => void
   onQualityChange: (qualities: PlayerQualityOption[], selected: number) => void
+  onControllabilityChange?: (controllable: boolean) => void
 }
 
 function getBest1080pLevel(levels: Array<{ height?: number }>) {
@@ -78,16 +61,28 @@ function getBest1080pLevel(levels: Array<{ height?: number }>) {
 }
 
 export const PlayerViewport = forwardRef<PlayerViewportHandle, PlayerViewportProps>(function PlayerViewport(
-  { source, playbackRate, muted, volume, onLoadingChange, onError, onStateChange, onQualityChange },
+  { source, playbackRate, muted, volume, onLoadingChange, onError, onStateChange, onQualityChange, onControllabilityChange = () => {} },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const iframeRef = useRef<HTMLIFrameElement>(null)
   const hlsRef = useRef<Hls | null>(null)
-  const embedStateRef = useRef<EmbeddedPlayerState>({ currentTime: 0, duration: 0, paused: false, buffered: 0 })
-  const [iframeSrc, setIframeSrc] = useState<string>("")
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const sourceRef = useRef(source)
+  sourceRef.current = source
+  const onStateChangeRef = useRef(onStateChange)
+  onStateChangeRef.current = onStateChange
+  const embedStateRef = useRef<{ currentTime: number; duration: number; paused: boolean; buffered: number } | null>(null)
+
+  const [isLoading, setIsLoading] = useState(true)
+
+  useEffect(() => {
+    if (source?.mode === "embed") {
+      setIsLoading(true)
+    }
+  }, [source])
 
   const isDirect = source?.mode === "direct"
+  const isNative = Capacitor.isNativePlatform()
 
   const getDirectSnapshot = () => {
     const video = videoRef.current
@@ -104,157 +99,114 @@ export const PlayerViewport = forwardRef<PlayerViewportHandle, PlayerViewportPro
     }
   }
 
-  const getEmbedSnapshot = () => {
-    return embedStateRef.current
+  const sendEmbedCommand = (cmd: string, payload?: Record<string, unknown>) => {
+    const iframe = iframeRef.current
+    if (!iframe?.contentWindow) return false
+    try { iframe.contentWindow.postMessage({ type: "PLAYER_CMD", cmd, ...payload }, "*") } catch { return false }
+    return true
   }
 
-  const postEmbedCommand = (command: string, value?: number | boolean) => {
-    try {
-      iframeRef.current?.contentWindow?.postMessage({ type: "SPACE_TV_COMMAND", command, value }, "*")
-    } catch {
-      // ignore cross-origin command failures
+  useEffect(() => {
+    embedStateRef.current = null
+    if (sourceRef.current?.mode === "embed") {
+      const t = window.setTimeout(() => sendEmbedCommand("getState"), 50)
+      return () => window.clearTimeout(t)
     }
-  }
+  }, [source?.proxyUrl])
 
   useImperativeHandle(ref, () => ({
     play: async () => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         try {
           await videoRef.current.play()
         } catch {
           videoRef.current.muted = true
           await videoRef.current.play().catch(() => {})
         }
-        return
+      } else {
+        sendEmbedCommand("play")
+        onStateChangeRef.current({ ...(embedStateRef.current as any), paused: false })
       }
-
-      postEmbedCommand("play")
     },
     pause: () => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         videoRef.current.pause()
-        return
+      } else {
+        sendEmbedCommand("pause")
+        onStateChangeRef.current({ ...(embedStateRef.current as any), paused: true })
       }
-
-      postEmbedCommand("pause")
     },
     togglePlay: async () => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         if (videoRef.current.paused) {
           await videoRef.current.play().catch(() => {})
         } else {
           videoRef.current.pause()
         }
-        return
+      } else {
+        sendEmbedCommand("togglePlay")
+        if (embedStateRef.current?.paused !== undefined) {
+          onStateChangeRef.current({ ...(embedStateRef.current as any), paused: !embedStateRef.current.paused })
+        }
       }
-
-      postEmbedCommand("toggle")
     },
     seekBy: (seconds: number) => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime + seconds)
-        return
+      } else {
+        sendEmbedCommand("seekBy", { delta: seconds })
+        onStateChangeRef.current({ ...(embedStateRef.current as any), currentTime: Math.max(0, (embedStateRef.current?.currentTime ?? 0) + seconds) })
       }
-
-      postEmbedCommand("seekBy", seconds)
     },
     seekTo: (seconds: number) => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         videoRef.current.currentTime = Math.max(0, seconds)
-        return
+      } else {
+        sendEmbedCommand("seek", { seconds })
+        onStateChangeRef.current({ ...(embedStateRef.current as any), currentTime: Math.max(0, seconds) })
       }
-
-      postEmbedCommand("seekTo", seconds)
     },
     setMuted: (nextMuted: boolean) => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         videoRef.current.muted = nextMuted
-        return
+      } else {
+        sendEmbedCommand("setMuted", { muted: nextMuted })
       }
-
-      postEmbedCommand("setMuted", nextMuted)
     },
     setVolume: (nextVolume: number) => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         videoRef.current.volume = nextVolume
-        return
+      } else {
+        sendEmbedCommand("setVolume", { volume: nextVolume })
       }
-
-      postEmbedCommand("setVolume", nextVolume)
     },
     setPlaybackRate: (rate: number) => {
-      if (isDirect && videoRef.current) {
+      if (videoRef.current) {
         videoRef.current.playbackRate = rate
-        return
+      } else {
+        sendEmbedCommand("setPlaybackRate", { rate })
       }
-
-      postEmbedCommand("setPlaybackRate", rate)
     },
     setQuality: (quality: number) => {
       if (hlsRef.current) {
         hlsRef.current.currentLevel = quality
       }
-      postEmbedCommand("setQuality", quality)
     },
-    getSnapshot: () => (isDirect ? getDirectSnapshot() : getEmbedSnapshot()),
-  }), [isDirect])
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (event.source !== iframeRef.current?.contentWindow) return
-      const payload = event.data
-      if (!payload || typeof payload !== "object") return
-
-      if (payload.type === "PLAYER_EVENT" && payload.data) {
-        const nextState: EmbeddedPlayerState = {
-          currentTime: Number(payload.data.currentTime || 0),
-          duration: Number(payload.data.duration || 0),
-          paused: payload.data.event === "pause" || payload.data.event === "ended"
-            ? true
-            : payload.data.event === "play"
-              ? false
-              : embedStateRef.current.paused,
-          buffered: embedStateRef.current.buffered,
-        }
-
-        embedStateRef.current = nextState
-        onStateChange(nextState)
-      }
-    }
-
-    window.addEventListener("message", handleMessage)
-    return () => window.removeEventListener("message", handleMessage)
-  }, [onStateChange])
+    getSnapshot: () => (sourceRef.current?.mode === "embed" ? (embedStateRef.current ?? { currentTime: 0, duration: 0, paused: true, buffered: 0 }) : getDirectSnapshot()),
+  }), [])
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      const snapshot = isDirect ? getDirectSnapshot() : getEmbedSnapshot()
-      onStateChange(snapshot)
+      if (sourceRef.current?.mode !== "direct") return
+      onStateChange(getDirectSnapshot())
     }, 400)
 
     return () => window.clearInterval(interval)
-  }, [isDirect, onStateChange])
-
-  useEffect(() => {
-    if (!source) {
-      setIframeSrc((current) => (current ? "" : current))
-      return
-    }
-
-    if (source.mode === "direct") {
-      setIframeSrc((current) => (current ? "" : current))
-      return
-    }
-
-    onLoadingChange(true)
-    onError(null)
-    onQualityChange([{ label: "1080p", value: -1 }], -1)
-    setIframeSrc((current) => (current === source.proxyUrl ? current : source.proxyUrl))
-  }, [onError, onLoadingChange, onQualityChange, source])
+  }, [onStateChange])
 
   useEffect(() => {
     const video = videoRef.current
-    if (!source || !isDirect || !video) {
+    if (!source || !video) {
       if (hlsRef.current) {
         hlsRef.current.destroy()
         hlsRef.current = null
@@ -294,10 +246,12 @@ export const PlayerViewport = forwardRef<PlayerViewportHandle, PlayerViewportPro
       onError("No approved source available.")
     }
 
-    if (Hls.isSupported() && /\.m3u8(\?|#|$)/i.test(source.proxyUrl)) {
+    const proxyUrl = source.proxyUrl
+
+    if (Hls.isSupported() && /\.m3u8(\?|#|$)/i.test(proxyUrl)) {
       const hls = new Hls({ enableWorker: true, lowLatencyMode: true })
       hlsRef.current = hls
-      hls.loadSource(source.proxyUrl)
+      hls.loadSource(proxyUrl)
       hls.attachMedia(video)
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -322,7 +276,7 @@ export const PlayerViewport = forwardRef<PlayerViewportHandle, PlayerViewportPro
       })
     } else {
       onQualityChange([{ label: "1080p", value: -1 }], -1)
-      video.src = source.proxyUrl
+      video.src = proxyUrl
       video.addEventListener("loadedmetadata", handleReady)
       video.addEventListener("canplay", handleReady)
       video.addEventListener("error", handleError)
@@ -335,45 +289,120 @@ export const PlayerViewport = forwardRef<PlayerViewportHandle, PlayerViewportPro
       video.removeEventListener("error", handleError)
       cleanup()
     }
-  }, [isDirect, muted, onError, onLoadingChange, onQualityChange, playbackRate, source, volume])
+  }, [muted, onError, onLoadingChange, onQualityChange, playbackRate, source, volume])
 
   useEffect(() => {
-    if (!isDirect) {
-      postEmbedCommand("setMuted", muted)
-      postEmbedCommand("setVolume", volume)
-      postEmbedCommand("setPlaybackRate", playbackRate)
-      return
-    }
-
     if (!videoRef.current) return
     videoRef.current.muted = muted
     videoRef.current.volume = volume
     videoRef.current.playbackRate = playbackRate
-  }, [iframeSrc, isDirect, muted, playbackRate, volume])
+  }, [isDirect, muted, playbackRate, volume])
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return
+      const payload = event.data
+      if (!payload || typeof payload !== "object") return
+
+      const mergeEmbedState = (partial: Partial<EmbeddedPlayerState>) => {
+        const current = embedStateRef.current
+        const next: EmbeddedPlayerState = current ? { ...current } : {}
+        if (partial.currentTime !== undefined && partial.currentTime !== null) next.currentTime = partial.currentTime
+        if (partial.duration !== undefined && partial.duration !== null) next.duration = partial.duration
+        if (partial.paused !== undefined && partial.paused !== null) next.paused = partial.paused
+        if (partial.buffered !== undefined && partial.buffered !== null) next.buffered = partial.buffered
+        embedStateRef.current = next as { currentTime: number; duration: number; paused: boolean; buffered: number }
+        onStateChangeRef.current(next)
+      }
+
+      if (payload.type === "PLAYER_STATE") {
+        const data = payload.data
+        if (data && typeof data === "object") {
+          mergeEmbedState({
+            currentTime: data.currentTime,
+            duration: data.duration,
+            paused: data.paused,
+            buffered: data.buffered,
+          })
+        }
+        return
+      }
+
+      if (payload.type === "PLAYER_CAPABILITY") {
+        const data = payload.data
+        if (data && typeof data === "object" && typeof data.controllable === "boolean") {
+          onControllabilityChange(data.controllable)
+        }
+        return
+      }
+
+      if (payload.type === "PLAYER_EVENT" && payload.data) {
+        const evt = payload.data
+        const partial: Partial<EmbeddedPlayerState> = {}
+        if (evt.currentTime !== undefined && evt.currentTime !== null) partial.currentTime = Number(evt.currentTime)
+        if (evt.duration !== undefined && evt.duration !== null) partial.duration = Number(evt.duration)
+        if (typeof evt.event === "string") {
+          if (evt.event === "pause" || evt.event === "ended") partial.paused = true
+          else if (evt.event === "play" || evt.event === "playing" || evt.event === "resume") partial.paused = false
+        }
+        mergeEmbedState(partial)
+      }
+
+      if (payload.type === "PLAYER_ERROR") {
+        setIsLoading(false)
+        onLoadingChange(false)
+        console.warn("[player] proxy error", payload?.message ?? payload?.data)
+        onError(typeof payload?.message === "string" ? payload.message : "Stream failed to load.")
+        return
+      }
+    }
+
+    window.addEventListener("message", handleMessage)
+    return () => window.removeEventListener("message", handleMessage)
+  }, [onControllabilityChange, onError, onLoadingChange])
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
-      {source && source.mode === "direct" ? (
+      {isNative && source?.provider === "torrent" ? (
+        <div className="fixed inset-0 z-50 bg-[#03070f] flex items-center justify-center">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(71,194,255,0.18),transparent_28%)]" />
+          <div className="relative glass-heavy rounded-3xl px-10 py-10 flex flex-col items-center gap-5 min-w-[320px]">
+            <div className="w-14 h-14 border-4 border-[var(--cyan-glow)] border-t-transparent rounded-full animate-spin" />
+            <div className="text-center">
+              <h2 className="text-white text-xl font-semibold mb-2">Streaming via P2P</h2>
+              <p className="text-white/60 text-sm">
+                {source.label || 'Starting native player...'}
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : source && source.mode === "direct" ? (
         <video ref={videoRef} className="absolute inset-0 h-full w-full bg-black object-contain" playsInline preload="auto" />
-      ) : source && iframeSrc ? (
-        <iframe
-          ref={iframeRef}
-          key={iframeSrc || source?.url || "empty"}
-          src={iframeSrc}
-          className="absolute inset-0 h-full w-full border-0 bg-black"
-          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-          allowFullScreen
-          referrerPolicy="origin-when-cross-origin"
-          onLoad={() => {
-            onLoadingChange(false)
-            setTimeout(() => {
-              postEmbedCommand("setMuted", muted)
-              postEmbedCommand("setVolume", volume)
-              postEmbedCommand("setPlaybackRate", playbackRate)
-              postEmbedCommand("play")
-            }, 150)
-          }}
-        />
+      ) : source && source.mode === "embed" && source.proxyUrl ? (
+        <>
+          {isLoading && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#03070f]/90 backdrop-blur-sm">
+              <div className="glass-heavy rounded-2xl px-8 py-6 flex flex-col items-center gap-4">
+                <div className="w-10 h-10 border-3 border-[var(--cyan-glow)] border-t-transparent rounded-full animate-spin" />
+                <p className="text-white/80 text-sm">Loading stream...</p>
+              </div>
+            </div>
+          )}
+          <iframe
+            ref={iframeRef}
+            src={source.proxyUrl}
+            className="absolute inset-0 h-full w-full border-0 bg-black"
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowFullScreen
+            referrerPolicy="origin-when-cross-origin"
+            onLoad={() => {
+              setIsLoading(false)
+              onLoadingChange(false)
+              sendEmbedCommand("getState")
+              onStateChangeRef.current({ currentTime: 0, duration: 0, paused: false, buffered: 0 })
+            }}
+          />
+        </>
       ) : null}
     </div>
   )

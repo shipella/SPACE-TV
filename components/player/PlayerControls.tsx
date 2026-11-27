@@ -26,6 +26,7 @@ interface PlayerControlsProps {
   playbackRate: number
   qualities: PlayerQualityOption[]
   selectedQuality: number
+  volumeControllable?: boolean
   onClose: () => void
   onTogglePlay: () => void
   onRewind: () => void
@@ -59,6 +60,7 @@ export function PlayerControls({
   playbackRate,
   qualities,
   selectedQuality,
+  volumeControllable = true,
   onClose,
   onTogglePlay,
   onRewind,
@@ -140,8 +142,9 @@ export function PlayerControls({
                             max={1}
                             step={0.01}
                             value={isMuted ? 0 : volume}
+                            disabled={!volumeControllable}
                             onChange={(event) => onVolumeChange(Number(event.target.value))}
-                            className="glass-slider w-full"
+                            className={`glass-slider w-full${volumeControllable ? "" : " opacity-40 cursor-not-allowed"}`}
                           />
                         </motion.div>
                       )}

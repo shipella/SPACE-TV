@@ -1,13 +1,13 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import { GlassCard } from "@/components/ui/glass-card"
-import { GlassButton, GlassInput, GlassModal, GlassSettingsRow, GlassToggle } from "@/components/ui/liquid-glass"
+import { GlassButton, GlassInput, GlassSettingsRow, GlassToggle } from "@/components/ui/liquid-glass"
 import { t } from "@/lib/app-language"
 import { tagPlaylistHealth } from "@/lib/iptv-health"
 import { clearWatchHistory } from "@/lib/user-data"
-import { ArrowLeft, Bell, ChevronRight, Info, Loader2, LogOut, Plus, RefreshCw, Trash2, Tv2 } from "lucide-react"
-import { loadProfilePlaylists, validatePlaylistSource } from "@/lib/profile-playlists"
+import { ArrowLeft, ChevronRight, Info, LayoutGrid, List, Loader2, LogOut, Plus, RefreshCw, Trash2, Tv2 } from "lucide-react"
+import { loadProfilePlaylists } from "@/lib/profile-playlists"
 import { getProfilePlaylists, useProfileStore, type Profile, type PlaylistSource } from "@/store/use-profile-store"
 import { usePlayerStore } from "@/store/use-player-store"
 
@@ -72,6 +72,8 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
   const updateProfileEpg = useProfileStore((state) => state.updateProfileEpg)
   const clearState = usePlayerStore((state) => state.clearState)
   const {
+    viewMode,
+    setViewMode,
     bufferSize,
     setBufferSize,
     streamReconnectEnabled,
@@ -82,8 +84,6 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
     setAutoCaptionLanguage,
     appLanguage,
     setAppLanguage,
-    notifyReleaseAlerts,
-    setNotifyReleaseAlerts,
     setPlaylist,
     setLoadingPlaylist,
     setPlaylistError,
@@ -98,17 +98,6 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
   const [epgInput, setEpgInput] = useState(profile?.epgUrl || "")
   const [isReloading, setIsReloading] = useState(false)
   const [isSavingPlaylist, setIsSavingPlaylist] = useState(false)
-  const [showAboutDialog, setShowAboutDialog] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-
-  useEffect(() => {
-    if (!showAboutDialog) return
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = "hidden"
-    return () => {
-      document.body.style.overflow = previousOverflow
-    }
-  }, [showAboutDialog])
 
   const handleLogout = () => {
     clearState()
@@ -156,20 +145,10 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
 
     setIsSavingPlaylist(true)
 
-    let validatedContent: string | undefined
-    try {
-      validatedContent = await validatePlaylistSource(playlistUrlInput.trim())
-    } catch (error) {
-      setPlaylistError(error instanceof Error ? error.message : "Failed to load playlist")
-      setIsSavingPlaylist(false)
-      return
-    }
-
     const nextPlaylist: PlaylistSource = {
       id: `playlist-${Date.now()}`,
       name: playlistNameInput.trim() || `Playlist ${playlists.length + 1}`,
       url: playlistUrlInput.trim(),
-      content: validatedContent,
     }
 
     const nextProfile: Profile = {
@@ -190,32 +169,6 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
     } finally {
       setIsSavingPlaylist(false)
     }
-  }
-
-  const handlePlaylistFile = async (file?: File | null) => {
-    if (!profile || !file) return
-
-    const text = await file.text()
-    if (!text.includes("#EXTM3U") && !text.includes("#EXTINF")) {
-      return
-    }
-
-    const nextPlaylist: PlaylistSource = {
-      id: `playlist-file-${Date.now()}`,
-      name: playlistNameInput.trim() || file.name.replace(/\.[^.]+$/, "") || `Playlist ${playlists.length + 1}`,
-      url: `local-file://${file.name}`,
-      content: text,
-    }
-
-    addPlaylistToProfile(profile.id, nextPlaylist)
-    await runPlaylistReload({
-      ...profile,
-      playlists: [...playlists, nextPlaylist],
-      m3uUrl: nextPlaylist.url,
-      epgUrl: epgInput.trim(),
-    })
-    setPlaylistNameInput("")
-    setShowPlaylistInput(false)
   }
 
   const handleRemovePlaylist = async (playlistId: string) => {
@@ -265,30 +218,6 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
     await clearWatchHistory()
   }
 
-  const handleToggleNotifications = async () => {
-    if (!notifyReleaseAlerts) {
-      if (typeof window !== "undefined" && "Notification" in window) {
-        const permission = await Notification.requestPermission()
-        if (permission !== "granted") {
-          setNotifyReleaseAlerts(false)
-          return
-        }
-
-        try {
-          new Notification("SpaceTV alerts enabled", {
-            body: "You will receive favorite and new release alerts when available.",
-          })
-        } catch {
-          // ignore unsupported notification display
-        }
-      }
-      setNotifyReleaseAlerts(true)
-      return
-    }
-
-    setNotifyReleaseAlerts(false)
-  }
-
   const settingsGroups: SettingsGroup[] = [
     {
       title: "Playback",
@@ -304,6 +233,33 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
       ],
     },
     {
+      title: "Display",
+      items: [
+        {
+          icon: LayoutGrid,
+          label: "View Mode",
+          action: (
+            <div className="flex items-center overflow-hidden rounded-xl glass">
+              <button
+                onClick={() => setViewMode("grid")}
+                className={`flex h-9 w-10 items-center justify-center transition-all ${viewMode === "grid" ? "bg-white/[0.1] text-foreground" : "text-foreground/30"}`}
+                aria-label={t(appLanguage, "grid")}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => setViewMode("list")}
+                className={`flex h-9 w-10 items-center justify-center transition-all ${viewMode === "list" ? "bg-white/[0.1] text-foreground" : "text-foreground/30"}`}
+                aria-label={t(appLanguage, "list")}
+              >
+                <List className="h-4 w-4" />
+              </button>
+            </div>
+          ),
+        },
+      ],
+    },
+    {
       title: "Account",
       items: [
         {
@@ -311,13 +267,6 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
           label: "M3U Profile",
           onClick: onOpenProfile,
           subtitle: profile?.name || `${profiles.length} profile(s)`,
-          chevron: true,
-        },
-        {
-          icon: Info,
-          label: "About Us",
-          onClick: () => setShowAboutDialog(true),
-          subtitle: "Meet the creator of SpaceTV",
           chevron: true,
         },
       ],
@@ -432,20 +381,6 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
                 Cancel
               </GlassButton>
             </div>
-
-            <div className="mt-4 border-t border-white/[0.06] pt-4">
-              <div className="mb-2 text-[10px] font-medium uppercase tracking-wider text-foreground/30">Upload M3U File</div>
-              <GlassButton onClick={() => fileInputRef.current?.click()} variant="ghost" className="w-full justify-center rounded-[20px] py-2.5 text-sm">
-                Upload `.m3u` / `.m3u8`
-              </GlassButton>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".m3u,.m3u8,text/plain,application/x-mpegURL"
-                className="hidden"
-                onChange={(event) => void handlePlaylistFile(event.target.files?.[0])}
-              />
-            </div>
           </GlassCard>
         )}
 
@@ -484,7 +419,6 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
 
           <ToggleRow label="Stream reconnect" enabled={streamReconnectEnabled} onToggle={() => setStreamReconnectEnabled(!streamReconnectEnabled)} subtitle="Retry IPTV streams automatically after network errors." />
           <ToggleRow label="Auto-play next episode" enabled={autoNextEpisodeEnabled} onToggle={() => setAutoNextEpisodeEnabled(!autoNextEpisodeEnabled)} subtitle="Use queued next episodes when available." />
-          <ToggleRow label="Notify favorite / new releases" enabled={notifyReleaseAlerts} onToggle={() => void handleToggleNotifications()} subtitle="Request Android/browser notification permission for favorites and fresh releases." />
         </GlassCard>
 
         <GlassCard intensity="medium" className="space-y-5 p-4">
@@ -558,29 +492,25 @@ export function SettingsScreen({ onLogout, onOpenProfile, onBack }: SettingsScre
           </div>
         ))}
 
-        <div className="mt-2 flex flex-col items-center gap-2 py-6">
-          <div className="flex items-baseline gap-0.5">
-            <span className="text-xs font-bold text-foreground/15">SPACE</span>
-            <span className="align-super text-[7px] text-foreground/10">{"®"}</span>
-            <span className="ml-1 text-[8px] uppercase tracking-[0.15em] text-foreground/10">TV</span>
+        <div key="about-us">
+          <h3 className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground/25">About US</h3>
+          <div className="overflow-hidden rounded-2xl glass-heavy divide-y divide-white/[0.04]">
+            <div className="px-4 py-3.5">
+              <div className="text-sm font-medium text-white">SpaceTV</div>
+              <div className="mt-1 text-xs leading-5 text-white/64">SpaceTV was developed my Brian Shipella from Tanzania. to give users freedom to watch entertainment and create their own space in the universe.</div>
+            </div>
+            <GlassSettingsRow
+              icon={<Info className="h-5 w-5 text-foreground/30" />}
+              label="Version"
+              description="1.4.0"
+            />
           </div>
-          <span className="text-[10px] text-foreground/10">Version 1.4.0</span>
+        </div>
+
+        <div className="mt-2 flex flex-col items-center gap-2 py-6">
+          <span className="text-xs text-foreground/40">Made with ❤️ Shipella.Studios</span>
         </div>
       </div>
-
-      <GlassModal open={showAboutDialog} onClose={() => setShowAboutDialog(false)} align="center" className="max-w-lg rounded-[32px] p-0">
-        <div className="px-6 py-6">
-          <div className="mb-2 text-[11px] uppercase tracking-[0.24em] text-white/38">About Us</div>
-          <p className="text-base leading-7 text-white/86">
-            My name is Brian Shipella from Tanzania. big fan of entertainment & movies ! welcome to my first app, there is a saying that "Be ashamed to die until you have won some victory for humanity." this is SpaceTV and app dedicated to your personal space and relaxation
-          </p>
-          <div className="mt-6 flex justify-end">
-            <GlassButton onClick={() => setShowAboutDialog(false)} variant="primary" className="px-5 py-2.5">
-              Close
-            </GlassButton>
-          </div>
-        </div>
-      </GlassModal>
     </div>
   )
 }

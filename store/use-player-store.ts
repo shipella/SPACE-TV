@@ -3,18 +3,22 @@ import { createJSONStorage, persist } from "zustand/middleware"
 import type { Channel, ParsedPlaylist } from "@/lib/m3u-parser"
 import type { TMDBMovie, TMDBDetail } from "@/lib/tmdb"
 import type { WatchItem } from "@/lib/streaming"
-import {
-  DEFAULT_MOVIE_PROVIDER,
-  DEFAULT_TV_PROVIDER,
-  normalizeProviderPreference,
-  type StreamProviderId,
-} from "@/services/streamProviders"
 
-export type AppView = "home" | "detail" | "categories" | "settings" | "profile" | "search" | "browse" | "livetv" | "sports" | "vod" | "player"
+export type AppView = "home" | "detail" | "categories" | "settings" | "profile" | "search" | "browse" | "livetv" | "sports" | "vod" | "player" | "filmography" | "favorites"
 
 export type BrowseSection = "new" | "movies" | "series" | "anime"
 export type AppLanguage = "en" | "sw"
+
+export function tmdbFavoriteKey(tmdbId: number, mediaType: "movie" | "tv"): string {
+  return `tmdb:${tmdbId}:${mediaType}`
+}
 export type AutoCaptionLanguage = "off" | "en" | "sw"
+
+export interface SelectedPerson {
+  id: number
+  name: string
+  profile_path: string | null
+}
 
 interface PlayerState {
   playlist: ParsedPlaylist | null
@@ -41,8 +45,6 @@ interface PlayerState {
   
   currentWatchItem: WatchItem | null
   isStreaming: boolean
-  currentTrailer: { videoId: string; title: string } | null
-  isTrailerPlaying: boolean
   browseSection: BrowseSection
   browseTitle: string
   bufferSize: number
@@ -50,11 +52,8 @@ interface PlayerState {
   autoNextEpisodeEnabled: boolean
   autoCaptionLanguage: AutoCaptionLanguage
   appLanguage: AppLanguage
-  notifyReleaseAlerts: boolean
-  streamWorkerUrl: string
-  preferredMovieProvider: StreamProviderId
-  preferredTvProvider: StreamProviderId
-  searchFavoritesOnly: boolean
+  selectedPerson: SelectedPerson | null
+  isTrailerPlaying: boolean
 
   setPlaylist: (playlist: ParsedPlaylist) => void
   setLoadingPlaylist: (loading: boolean) => void
@@ -67,11 +66,14 @@ interface PlayerState {
   setVolume: (volume: number) => void
   toggleFavorite: (channelId: string) => void
   isFavorite: (channelId: string) => boolean
+  toggleTmdbFavorite: (tmdbId: number, mediaType: "movie" | "tv") => void
+  isTmdbFavorite: (tmdbId: number, mediaType: "movie" | "tv") => boolean
   addToRecentlyWatched: (channel: Channel) => void
   setActiveCategory: (category: string) => void
   setSelectedContent: (content: TMDBMovie | null) => void
   setSelectedDetail: (detail: TMDBDetail | null) => void
   setLoadingDetail: (loading: boolean) => void
+  setSelectedPerson: (person: SelectedPerson | null) => void
   navigateTo: (view: AppView) => void
   goBack: () => void
   clearRecentlyWatched: () => void
@@ -87,16 +89,10 @@ interface PlayerState {
   setAutoNextEpisodeEnabled: (enabled: boolean) => void
   setAutoCaptionLanguage: (language: AutoCaptionLanguage) => void
   setAppLanguage: (language: AppLanguage) => void
-  setNotifyReleaseAlerts: (enabled: boolean) => void
-  setStreamWorkerUrl: (url: string) => void
-  setPreferredMovieProvider: (provider: StreamProviderId) => void
-  setPreferredTvProvider: (provider: StreamProviderId) => void
-  setSearchFavoritesOnly: (enabled: boolean) => void
+  setIsTrailerPlaying: (playing: boolean) => void
   playStreaming: (item: WatchItem) => void
   playNextInQueue: () => void
   stopStreaming: () => void
-  playTrailer: (videoId: string, title: string) => void
-  stopTrailer: () => void
 }
 
 export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
@@ -123,8 +119,6 @@ export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
   viewMode: "grid",
   currentWatchItem: null,
   isStreaming: false,
-  currentTrailer: null,
-  isTrailerPlaying: false,
   browseSection: "movies",
   browseTitle: "Movies",
   bufferSize: 60,
@@ -132,11 +126,8 @@ export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
   autoNextEpisodeEnabled: true,
   autoCaptionLanguage: "off",
   appLanguage: "en",
-  notifyReleaseAlerts: false,
-  streamWorkerUrl: "",
-  preferredMovieProvider: DEFAULT_MOVIE_PROVIDER,
-  preferredTvProvider: DEFAULT_TV_PROVIDER,
-  searchFavoritesOnly: false,
+  selectedPerson: null,
+  isTrailerPlaying: false,
 
   setPlaylist: (playlist) => set({ playlist, playlistError: null }),
   setLoadingPlaylist: (loading) => set({ isLoadingPlaylist: loading }),
@@ -162,6 +153,18 @@ export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
 
   isFavorite: (channelId) => get().favorites.includes(channelId),
 
+  toggleTmdbFavorite: (tmdbId, mediaType) =>
+    set((state) => {
+      const key = tmdbFavoriteKey(tmdbId, mediaType)
+      return {
+        favorites: state.favorites.includes(key)
+          ? state.favorites.filter((id) => id !== key)
+          : [...state.favorites, key],
+      }
+    }),
+
+  isTmdbFavorite: (tmdbId, mediaType) => get().favorites.includes(tmdbFavoriteKey(tmdbId, mediaType)),
+
   addToRecentlyWatched: (channel) =>
     set((state) => {
       const filtered = state.recentlyWatched.filter((c) => c.id !== channel.id)
@@ -172,6 +175,7 @@ export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
   setSelectedContent: (content) => set({ selectedContent: content }),
   setSelectedDetail: (detail) => set({ selectedDetail: detail }),
   setLoadingDetail: (loading) => set({ isLoadingDetail: loading }),
+  setSelectedPerson: (person) => set({ selectedPerson: person }),
 
   navigateTo: (view) =>
     set((state) => ({ currentView: view, previousView: state.currentView })),
@@ -191,12 +195,11 @@ export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
       activeCategory: "All",
       selectedContent: null,
       selectedDetail: null,
-      currentTrailer: null,
-      isTrailerPlaying: false,
       currentView: "home",
       previousView: "home",
       browseSection: "movies",
       browseTitle: "Movies",
+      selectedPerson: null,
     }),
 
   setEpgUrl: (url) => set({ epgUrl: url }),
@@ -222,17 +225,11 @@ export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
   setAutoNextEpisodeEnabled: (enabled) => set({ autoNextEpisodeEnabled: enabled }),
   setAutoCaptionLanguage: (language) => set({ autoCaptionLanguage: language }),
   setAppLanguage: (language) => set({ appLanguage: language }),
-  setNotifyReleaseAlerts: (enabled) => set({ notifyReleaseAlerts: enabled }),
-  setStreamWorkerUrl: (url) => set({ streamWorkerUrl: url.trim() }),
-  setPreferredMovieProvider: (provider) => set({ preferredMovieProvider: normalizeProviderPreference(provider) }),
-  setPreferredTvProvider: (provider) => set({ preferredTvProvider: normalizeProviderPreference(provider) }),
-  setSearchFavoritesOnly: (enabled) => set({ searchFavoritesOnly: enabled }),
+  setIsTrailerPlaying: (playing) => set({ isTrailerPlaying: playing }),
   
   playStreaming: (item) => set({ 
     currentWatchItem: item, 
     isStreaming: true,
-    currentTrailer: null,
-    isTrailerPlaying: false,
     currentView: "player",
     isPlaying: true 
   }),
@@ -261,35 +258,18 @@ export const usePlayerStore = create<PlayerState>()(persist((set, get) => ({
     currentView: "home",
     isPlaying: false 
   }),
-
-  playTrailer: (videoId, title) => set({
-    currentTrailer: { videoId, title },
-    isTrailerPlaying: true,
-    isStreaming: false,
-    currentWatchItem: null,
-  }),
-
-  stopTrailer: () => set({
-    currentTrailer: null,
-    isTrailerPlaying: false,
-  }),
 }), {
   name: "spacetv-player-store",
   storage: createJSONStorage(() => localStorage),
-    partialize: (state) => ({
-      favorites: state.favorites,
-      recentlyWatched: state.recentlyWatched,
-      volume: state.volume,
-      viewMode: state.viewMode,
+  partialize: (state) => ({
+    favorites: state.favorites,
+    recentlyWatched: state.recentlyWatched,
+    volume: state.volume,
+    viewMode: state.viewMode,
     bufferSize: state.bufferSize,
     streamReconnectEnabled: state.streamReconnectEnabled,
-      autoNextEpisodeEnabled: state.autoNextEpisodeEnabled,
-      autoCaptionLanguage: state.autoCaptionLanguage,
-      appLanguage: state.appLanguage,
-      notifyReleaseAlerts: state.notifyReleaseAlerts,
-      streamWorkerUrl: state.streamWorkerUrl,
-      preferredMovieProvider: state.preferredMovieProvider,
-      preferredTvProvider: state.preferredTvProvider,
-      searchFavoritesOnly: state.searchFavoritesOnly,
-    }),
-  }))
+    autoNextEpisodeEnabled: state.autoNextEpisodeEnabled,
+    autoCaptionLanguage: state.autoCaptionLanguage,
+    appLanguage: state.appLanguage,
+  }),
+}))

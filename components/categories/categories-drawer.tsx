@@ -51,7 +51,7 @@ export function CategoriesDrawer({ open, onClose, onSelectCategory }: Categories
             </button>
             <div className="flex items-center gap-2">
               <Image
-                src="/images/spacetv-logo.png"
+                src="/images/spacetv-logo.jpg"
                 alt="Space TV"
                 width={22}
                 height={22}

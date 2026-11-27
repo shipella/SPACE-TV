@@ -70,6 +70,21 @@ export function clearPlaybackProgress(item: Pick<WatchItem, "tmdbId" | "mediaTyp
   window.localStorage.removeItem(getProgressKey(item))
 }
 
+export function clearAllPlaybackProgress() {
+  if (typeof window === "undefined") return
+
+  const keysToRemove: string[] = []
+  for (let index = 0; index < window.localStorage.length; index += 1) {
+    const key = window.localStorage.key(index)
+    if (!key) continue
+    if (key.startsWith("continue:")) {
+      keysToRemove.push(key)
+    }
+  }
+
+  keysToRemove.forEach((key) => window.localStorage.removeItem(key))
+}
+
 export function formatClockTime(totalSeconds: number) {
   if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return "0:00"
 

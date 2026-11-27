@@ -1,8 +1,19 @@
 apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
 
 android {
     namespace = "com.spacetv.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    
+    signingConfigs {
+        release {
+            storeFile file("spacetv-big.keystore")
+            storePassword System.getenv("STORE_PASSWORD") ?: "Godspeed78rodney@!"
+            keyAlias System.getenv("KEY_ALIAS") ?: "spacetvbig"
+            keyPassword System.getenv("KEY_PASSWORD") ?: "Godspeed78rodney@!"
+        }
+    }
+    
     defaultConfig {
         applicationId "com.spacetv.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -11,15 +22,47 @@ android {
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    
+    kotlinOptions {
+        jvmTarget = '21'
+    }
+    
+    flavorDimensions "default"
+    productFlavors {
+        standard {
+            dimension "default"
+            applicationId "com.spacetv.app"
+            resValue "string", "app_name", "SpaceTV"
+        }
+        tvbig {
+            dimension "default"
+            applicationId "com.shipella.spacetv"
+            resValue "string", "app_name", "SpaceTV Big"
+        }
+    }
+    
     buildTypes {
         release {
             minifyEnabled false
+            signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+    
+    applicationVariants.configureEach { variant ->
+        variant.outputs.all {
+            outputFileName = variant.flavorName.capitalize() + ".apk"
         }
     }
 }
@@ -40,6 +83,19 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+
+    // Torrent stack (jlibtorrent + NanoHTTPD + Media3/ExoPlayer + Kotlin coroutines)
+    implementation 'com.frostwire:jlibtorrent:2.0.12.7'
+    implementation 'com.frostwire:jlibtorrent-android-arm64:2.0.12.7'
+    implementation 'com.frostwire:jlibtorrent-android-arm:2.0.12.7'
+    implementation 'com.frostwire:jlibtorrent-android-x86_64:2.0.12.7'
+    implementation 'com.frostwire:jlibtorrent-android-x86:2.0.12.7'
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+    implementation 'androidx.media3:media3-ui:1.5.1'
+    implementation 'androidx.media3:media3-common:1.5.1'
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.0.21"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
 }
 
 apply from: 'capacitor.build.gradle'

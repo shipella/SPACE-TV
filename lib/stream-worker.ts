@@ -1,5 +1,5 @@
+import { getProviderName } from "@/lib/stream/providers"
 import {
-  getProviderName,
   normalizeProviderPreference,
   type StreamProviderId,
 } from "@/services/streamProviders"

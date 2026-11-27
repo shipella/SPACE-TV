@@ -4,9 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "framer-motion"
 import Hls from "hls.js"
 import type { Channel } from "@/lib/m3u-parser"
-import { loadEpgEntries, type EpgEntry } from "@/lib/epg"
 import { usePlayerStore } from "@/store/use-player-store"
-import { useProfileStore } from "@/store/use-profile-store"
 import { enterPlayerImmersive, exitPlayerImmersive, lockPlayerLandscape, unlockPlayerOrientation } from "@/lib/player-orientation"
 import { GlassButton, GlassIconButton } from "@/components/ui/liquid-glass"
 import {
@@ -18,7 +16,6 @@ import {
   Pause,
   Play,
   Radio,
-  CalendarDays,
   Settings,
   SkipBack,
   SkipForward,
@@ -62,10 +59,6 @@ export function VideoPlayer({ channel, onClose, onSelectChannel, onNextChannel, 
   const [selectedQuality, setSelectedQuality] = useState<number>(-1)
   const [showChannelsDock, setShowChannelsDock] = useState(false)
   const [showVolumeSlider, setShowVolumeSlider] = useState(false)
-  const [showEpg, setShowEpg] = useState(false)
-  const [epgLoading, setEpgLoading] = useState(false)
-  const [epgEntries, setEpgEntries] = useState<EpgEntry[]>([])
-  const activeProfile = useProfileStore((state) => state.getActiveProfile())
 
   const {
     isPlaying,
@@ -97,10 +90,6 @@ export function VideoPlayer({ channel, onClose, onSelectChannel, onNextChannel, 
   }, [channel.streamStatus])
   const playlistChannels = useMemo(() => playlist?.channels || [], [playlist])
   const currentIndex = useMemo(() => playlistChannels.findIndex((item) => item.id === channel.id), [channel.id, playlistChannels])
-  const channelEpgEntries = useMemo(() => {
-    const identifiers = [channel.tvgId, channel.tvgName, channel.name].filter(Boolean).map((value) => String(value).toLowerCase())
-    return epgEntries.filter((entry) => identifiers.some((value) => entry.channelName.toLowerCase().includes(value) || value.includes(entry.channelName.toLowerCase()))).slice(0, 15)
-  }, [channel, epgEntries])
   const upcomingChannels = useMemo(() => {
     if (currentIndex < 0) return playlistChannels.slice(0, 12)
     return playlistChannels.slice(currentIndex, currentIndex + 12)
@@ -364,19 +353,6 @@ export function VideoPlayer({ channel, onClose, onSelectChannel, onNextChannel, 
     setSelectedQuality(level)
   }
 
-  const handleOpenEpg = async () => {
-    setShowEpg(true)
-    if (epgEntries.length > 0) return
-    setEpgLoading(true)
-    try {
-      setEpgEntries(await loadEpgEntries(activeProfile, playlistChannels))
-    } catch {
-      setEpgEntries([])
-    } finally {
-      setEpgLoading(false)
-    }
-  }
-
   return (
     <div ref={containerRef} className="fixed inset-0 z-50 flex flex-col bg-black" onClick={handleContainerClick}>
       <video ref={videoRef} className="absolute inset-0 h-full w-full object-contain" playsInline autoPlay muted={isMuted} />
@@ -454,9 +430,6 @@ export function VideoPlayer({ channel, onClose, onSelectChannel, onNextChannel, 
           <div className="flex items-center gap-2">
             <GlassIconButton onClick={(event) => { event.stopPropagation(); toggleVolumeSlider() }} aria-label="Volume" size="sm">
               {isMuted || volume === 0 ? <VolumeX className="h-5 w-5 text-white" /> : <Volume2 className="h-5 w-5 text-white" />}
-            </GlassIconButton>
-            <GlassIconButton onClick={(event) => { event.stopPropagation(); void handleOpenEpg() }} aria-label="EPG" size="sm">
-              <CalendarDays className="h-5 w-5 text-white" />
             </GlassIconButton>
             <GlassIconButton onClick={(event) => { event.stopPropagation(); setShowSettings((value) => !value) }} aria-label="IPTV settings" size="sm">
               <Settings className="h-5 w-5 text-white" />
@@ -590,45 +563,6 @@ export function VideoPlayer({ channel, onClose, onSelectChannel, onNextChannel, 
                 )
               })}
             </div>
-          </div>
-        )}
-
-        {showEpg && (
-          <div className="absolute inset-0 z-30 flex items-end justify-center bg-black/50 backdrop-blur-sm" onClick={(event) => { event.stopPropagation(); setShowEpg(false) }}>
-            <motion.div initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }} className="max-h-[78vh] w-full max-w-2xl overflow-hidden rounded-t-[30px] bg-[#0a1018]/96" onClick={(event) => event.stopPropagation()}>
-              <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-                <div>
-                  <div className="text-[11px] uppercase tracking-[0.2em] text-white/40">Guide</div>
-                  <div className="text-lg font-semibold text-white">{channel.name} EPG</div>
-                </div>
-                <GlassIconButton onClick={() => setShowEpg(false)} size="sm">
-                  <X className="h-4 w-4 text-white" />
-                </GlassIconButton>
-              </div>
-              <div className="max-h-[64vh] overflow-y-auto px-4 py-4">
-                {epgLoading ? (
-                  <div className="flex items-center gap-2 text-sm text-white/56"><Loader2 className="h-4 w-4 animate-spin" /> Loading EPG...</div>
-                ) : channelEpgEntries.length === 0 ? (
-                  <div className="text-sm text-white/56">No upcoming programs found for this channel.</div>
-                ) : (
-                  <div className="space-y-3">
-                    {channelEpgEntries.map((entry) => (
-                      <div key={entry.id} className="grid grid-cols-[120px_minmax(0,1fr)_120px] overflow-hidden rounded-[20px] border border-white/8 bg-white/[0.04]">
-                        <div className="flex items-center justify-center border-r border-white/8 px-3 py-4 text-sm font-semibold text-white/82">{channel.name}</div>
-                        <div className="border-r border-white/8 bg-[#2d5cff] px-4 py-4 text-white">
-                          <div className="text-sm font-semibold">{entry.title}</div>
-                          <div className="mt-2 text-[12px] text-white/82">{entry.start}</div>
-                        </div>
-                        <div className="px-4 py-4 text-sm text-white/74">
-                          <div className="font-medium">Upcoming</div>
-                          <div className="mt-2 text-[12px] text-white/48">until {entry.end}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.div>
           </div>
         )}
       </div>

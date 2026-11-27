@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState, useCallback, useMemo } from "react"
-import { usePlayerStore } from "@/store/use-player-store"
+import { tmdbFavoriteKey, usePlayerStore } from "@/store/use-player-store"
 import {
   getMovieDetails,
   getTVDetails,
@@ -18,6 +18,7 @@ import {
   type TMDBMovie,
   type TVSeasonDetail,
 } from "@/lib/tmdb"
+import { YouTubePlayer } from "@/components/player/youtube-player"
 import { createWatchItem } from "@/lib/streaming"
 import { Skeleton } from "@/components/ui/skeleton"
 import Image from "next/image"
@@ -31,7 +32,7 @@ import {
   Heart,
   Users,
 } from "lucide-react"
-import { isFavorite, toggleFavorite } from "@/lib/user-data"
+import { addToFavorites, removeFromFavorites } from "@/lib/user-data"
 import { PosterCard } from "@/components/home/poster-card"
 import {
   GlassButton,
@@ -39,27 +40,6 @@ import {
   GlassSectionHeader,
   GlassTab,
 } from "@/components/ui/liquid-glass"
-
-const SOURCE_BRANDS: Array<{ match: RegExp; label: string; logo: string }> = [
-  { match: /netflix/i, label: "Netflix", logo: "/images/providers/netflix.svg" },
-  { match: /disney/i, label: "Disney+", logo: "/images/providers/disney-plus.svg" },
-  { match: /hbo|max/i, label: "Max", logo: "/images/providers/hbo-max.svg" },
-  { match: /prime|amazon/i, label: "Prime Video", logo: "/images/providers/prime-video.svg" },
-  { match: /paramount/i, label: "Paramount+", logo: "/images/providers/paramount-plus.svg" },
-  { match: /hulu/i, label: "Hulu", logo: "/images/providers/hulu.svg" },
-  { match: /bbc/i, label: "BBC iPlayer", logo: "/images/providers/bbc-iplayer.svg" },
-  { match: /apple/i, label: "Apple TV+", logo: "/images/providers/apple-tv-plus.svg" },
-  { match: /youtube/i, label: "YouTube TV", logo: "/images/providers/youtube-tv.svg" },
-]
-
-function getSourceBrand(detail: TMDBDetail | null) {
-  const names = [
-    ...(detail?.networks?.map((network) => network.name) || []),
-    ...(detail?.production_companies?.map((company) => company.name) || []),
-  ]
-
-  return SOURCE_BRANDS.find((brand) => names.some((name) => brand.match.test(name))) || null
-}
 
 function DetailSkeleton() {
   return (
@@ -99,39 +79,49 @@ function DetailSkeleton() {
   )
 }
 
+const formatMoney = (amount: number) => {
+  if (!amount) return "N/A"
+  if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(1)}M`
+  return `$${(amount / 1_000).toFixed(0)}K`
+}
+
 export function ContentDetail() {
-  const { selectedContent, goBack, playStreaming, playTrailer, setSelectedContent } = usePlayerStore()
+  const { selectedContent, goBack, playStreaming, setSelectedContent, setSelectedPerson, setIsTrailerPlaying, navigateTo } = usePlayerStore()
+  const favoriteKeys = usePlayerStore((state) => state.favorites)
+  const toggleTmdbFavorite = usePlayerStore((state) => state.toggleTmdbFavorite)
   const [detail, setDetail] = useState<TMDBDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeSeason, setActiveSeason] = useState(1)
+  const [showTrailer, setShowTrailer] = useState(false)
+  const [trailerVideoId, setTrailerVideoId] = useState<string | null>(null)
   const [trailerLoading, setTrailerLoading] = useState(false)
-  const [isFav, setIsFav] = useState(false)
   const [similar, setSimilar] = useState<TMDBMovie[]>([])
   const [showWatchParty, setShowWatchParty] = useState(false)
   const [seasonDetail, setSeasonDetail] = useState<TVSeasonDetail | null>(null)
   const [seasonLoading, setSeasonLoading] = useState(false)
-  const [animeVariant, setAnimeVariant] = useState<"sub" | "dub">("sub")
-  const [heroTrailerId, setHeroTrailerId] = useState<string | null>(null)
 
-  const isAnime = selectedContent?.media_type === "anime"
-  const isTV = !isAnime && (selectedContent?.media_type === "tv" || !!selectedContent?.first_air_date)
-  const isTvMode = typeof window !== "undefined" ? window.innerWidth >= 1024 : false
-  const currentTitle = detail?.title || detail?.name || selectedContent?.title || selectedContent?.name || ""
+  const isTV = selectedContent?.media_type === "tv" || selectedContent?.media_type === "anime" || !!selectedContent?.first_air_date
 
   const handleTrailerClick = async () => {
     if (trailerKey) {
-      playTrailer(trailerKey, title)
+      setTrailerVideoId(trailerKey)
+      setShowTrailer(true)
+      setIsTrailerPlaying(true)
     } else {
       setTrailerLoading(true)
       const videoId = await searchYouTubeTrailer(title, isTV)
+      setTrailerVideoId(videoId)
       setTrailerLoading(false)
-      if (videoId) playTrailer(videoId, title)
+      if (videoId) {
+        setShowTrailer(true)
+        setIsTrailerPlaying(true)
+      }
     }
   }
 
   const handlePlayClick = useCallback(() => {
     if (!selectedContent) return
-    const mediaType = isAnime ? (selectedContent.first_air_date ? "tv" : "movie") : isTV ? "tv" : "movie"
+    const mediaType = isTV ? "tv" : "movie"
     const itemTitle = detail?.title || detail?.name || selectedContent.title || selectedContent.name || ""
     const itemPoster = tmdbImg(selectedContent.poster_path || detail?.poster_path, "w342")
     const itemBackdrop = tmdbImg(selectedContent.backdrop_path || detail?.backdrop_path, "w1280")
@@ -140,18 +130,10 @@ export function ContentDetail() {
       mediaType,
       itemTitle,
       itemPoster,
-      itemBackdrop,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
+      itemBackdrop
     )
     playStreaming(watchItem)
-  }, [detail, isAnime, isTV, playStreaming, selectedContent])
+  }, [selectedContent, detail, isTV, playStreaming])
 
   const handleEpisodePlay = useCallback(
     (episodeNumber: number) => {
@@ -194,11 +176,18 @@ export function ContentDetail() {
     [activeSeason, detail, playStreaming, seasonDetail?.episodes, selectedContent],
   )
 
-  const handleFavoriteToggle = async () => {
+  const handleFavoriteToggle = useCallback(() => {
     if (!selectedContent) return
-    const result = await toggleFavorite(selectedContent.id, isTV ? "tv" : "movie")
-    setIsFav(result)
-  }
+    const mediaType: "movie" | "tv" = isTV ? "tv" : "movie"
+    const key = tmdbFavoriteKey(selectedContent.id, mediaType)
+    const next = !favoriteKeys.includes(key)
+    toggleTmdbFavorite(selectedContent.id, mediaType)
+    if (next) {
+      void addToFavorites(selectedContent.id, mediaType)
+    } else {
+      void removeFromFavorites(selectedContent.id, mediaType)
+    }
+  }, [favoriteKeys, isTV, selectedContent, toggleTmdbFavorite])
 
   const handleWatchPartyClick = () => {
     setShowWatchParty(true)
@@ -206,32 +195,20 @@ export function ContentDetail() {
 
   useEffect(() => {
     if (!selectedContent) return
-    if (isAnime) {
-      setDetail(null)
-      setSimilar([])
-      setLoading(false)
-      void isFavorite(selectedContent.id, "movie").then((fav) => setIsFav(fav)).catch(() => {})
-      return
-    }
-
     setLoading(true)
     const fetchDetail = isTV ? getTVDetails : getMovieDetails
     fetchDetail(selectedContent.id)
       .then((d) => setDetail(d))
-      .then(async () => {
-        const fav = await isFavorite(selectedContent.id, isTV ? "tv" : "movie")
-        setIsFav(fav)
-      })
       .then(async () => {
         const sim = isTV ? await getTVSimilar(selectedContent.id) : await getMovieSimilar(selectedContent.id)
         setSimilar(sim.slice(0, 10))
       })
       .catch(() => {})
       .finally(() => setLoading(false))
-  }, [isAnime, selectedContent, isTV])
+  }, [selectedContent, isTV])
 
   useEffect(() => {
-    if (!selectedContent || !isTV || isAnime) return
+    if (!selectedContent || !isTV) return
 
     let active = true
     setSeasonLoading(true)
@@ -252,35 +229,14 @@ export function ContentDetail() {
     return () => {
       active = false
     }
-  }, [activeSeason, isAnime, isTV, selectedContent])
-
-  useEffect(() => {
-    setHeroTrailerId(null)
-    if (!selectedContent || isAnime || !isTvMode) return
-
-    let active = true
-    const timer = window.setTimeout(async () => {
-      const key = detail ? getTrailerKey(detail) : null
-      if (key) {
-        if (active) setHeroTrailerId(key)
-        return
-      }
-
-      const videoId = await searchYouTubeTrailer(currentTitle, isTV)
-      if (active) setHeroTrailerId(videoId)
-    }, 5000)
-
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [currentTitle, detail, isAnime, isTV, isTvMode, selectedContent])
+  }, [activeSeason, isTV, selectedContent])
 
   if (!selectedContent) return null
 
-  const title = currentTitle
+  const title = detail?.title || detail?.name || selectedContent.title || selectedContent.name || ""
   const backdrop = tmdbImg(selectedContent.backdrop_path || detail?.backdrop_path, "w1280")
   const poster = tmdbImg(selectedContent.poster_path || detail?.poster_path, "w342")
+  const isFav = favoriteKeys.includes(tmdbFavoriteKey(selectedContent.id, isTV ? "tv" : "movie"))
   const genres = detail?.genres || []
   const runtime = detail ? getRuntime(detail) : ""
   const director = detail ? getDirector(detail) : ""
@@ -290,20 +246,11 @@ export function ContentDetail() {
   const seasons = detail?.seasons?.filter((s) => s.season_number > 0) || []
   const trailerKey = detail ? getTrailerKey(detail) : null
   const episodes = useMemo(() => seasonDetail?.episodes || [], [seasonDetail])
-  const sourceBrand = getSourceBrand(detail)
 
   return (
     <div className="flex flex-1 flex-col pb-28 overflow-y-auto">
       <div className="relative w-full aspect-[16/10] overflow-hidden">
         {backdrop && <Image src={backdrop} alt={title} fill className="object-cover" sizes="100vw" priority unoptimized />}
-        {heroTrailerId && isTvMode && (
-          <iframe
-            src={`https://www.youtube.com/embed/${heroTrailerId}?autoplay=1&mute=1&loop=1&playlist=${heroTrailerId}&controls=0&modestbranding=1&playsinline=1&rel=0`}
-            className="absolute inset-0 h-full w-full scale-[1.08] border-0"
-            allow="autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        )}
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-r from-background/80 via-transparent to-transparent" />
 
@@ -311,9 +258,9 @@ export function ContentDetail() {
           <GlassIconButton onClick={goBack} size="sm" aria-label="Go back">
             <ArrowLeft className="h-5 w-5 text-foreground" />
           </GlassIconButton>
-            <span className="text-sm font-medium text-foreground/70 tracking-wide">
-              {isAnime ? "Anime" : isTV ? "Series" : "Movie"}
-            </span>
+          <span className="text-sm font-medium text-foreground/70 tracking-wide">
+            {isTV ? "Series" : "Movie"}
+          </span>
           <div className="w-10" />
         </div>
       </div>
@@ -338,16 +285,7 @@ export function ContentDetail() {
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-bold text-foreground leading-tight text-balance sm:text-4xl">{title}</h1>
-              {sourceBrand && (
-                <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.06] px-3 py-2 text-xs font-semibold text-white/86">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={sourceBrand.logo} alt={sourceBrand.label} className="h-3.5 w-3.5 object-contain" />
-                  {sourceBrand.label}
-                </span>
-              )}
-            </div>
+            <h1 className="text-2xl font-bold text-foreground leading-tight text-balance sm:text-4xl">{title}</h1>
             <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-white/62 sm:text-sm">
               {runtime && <span>{runtime}</span>}
               {releaseDate && <span>{releaseDate}</span>}
@@ -362,12 +300,6 @@ export function ContentDetail() {
             <Play className="w-4 h-4 fill-white text-white" />
             Play Now
           </GlassButton>
-          {isAnime && (
-            <div className="flex items-center gap-2 rounded-full bg-white/[0.04] p-1">
-              <GlassTab active={animeVariant === "sub"} onClick={() => setAnimeVariant("sub")}>Sub</GlassTab>
-              <GlassTab active={animeVariant === "dub"} onClick={() => setAnimeVariant("dub")}>Dub</GlassTab>
-            </div>
-          )}
           <GlassIconButton onClick={handleFavoriteToggle} aria-label={isFav ? "Remove favorite" : "Add favorite"}>
             {isFav ? <Heart className="w-4 h-4 text-red-400 fill-red-400" /> : <Heart className="w-4 h-4 text-foreground/70" />}
           </GlassIconButton>
@@ -402,6 +334,19 @@ export function ContentDetail() {
           </div>
         </div>
 
+        {!isTV && ((detail?.budget ?? 0) > 0 || (detail?.revenue ?? 0) > 0) && (
+          <div className="mt-6 rounded-xl overflow-hidden bg-white/[0.04] divide-x divide-white/[0.06] flex items-stretch">
+            <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
+              <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Budget</span>
+              <span className="mt-2 block text-sm font-semibold text-foreground/80">{formatMoney(detail?.budget ?? 0)}</span>
+            </div>
+            <div className="flex-1 flex flex-col items-center justify-center py-3 px-2">
+              <span className="text-[10px] text-foreground/30 uppercase tracking-wider font-medium">Revenue</span>
+              <span className="mt-2 block truncate text-sm font-semibold text-foreground/80">{formatMoney(detail?.revenue ?? 0)}</span>
+            </div>
+          </div>
+        )}
+
       </div>
 
       <div className="relative z-10 px-5 pt-6">
@@ -411,7 +356,14 @@ export function ContentDetail() {
             <GlassSectionHeader title="On Cast" subtitle="TMDB Credits" className="mb-3" />
             <div className="scrollbar-none flex gap-3 overflow-x-auto pb-2">
               {cast.map((c) => (
-                <div key={c.id} className="w-[120px] shrink-0 rounded-[24px] bg-black/20 p-3">
+                <button
+                  key={c.id}
+                  onClick={() => {
+                    setSelectedPerson({ id: c.id, name: c.name, profile_path: c.profile_path })
+                    navigateTo("filmography")
+                  }}
+                  className="w-[120px] shrink-0 rounded-[24px] bg-black/20 p-3 text-left"
+                >
                   <div className="relative mx-auto h-20 w-20 overflow-hidden rounded-full border border-white/10 bg-white/6">
                     {c.profile_path ? (
                       <Image src={tmdbImg(c.profile_path, "w185") || ""} alt={c.name} fill className="object-cover" unoptimized />
@@ -423,7 +375,7 @@ export function ContentDetail() {
                     <div className="line-clamp-2 text-sm font-semibold text-white">{c.name}</div>
                     <div className="mt-1 line-clamp-2 text-[11px] leading-4 text-white/44">{c.character || "Cast"}</div>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -520,6 +472,18 @@ export function ContentDetail() {
       </div>
 
       {loading && <DetailSkeleton />}
+
+      {showTrailer && trailerVideoId && (
+        <YouTubePlayer
+          videoId={trailerVideoId}
+          title={title}
+          backdrop={backdrop}
+          onClose={() => {
+            setShowTrailer(false)
+            setIsTrailerPlaying(false)
+          }}
+        />
+      )}
     </div>
   )
 }

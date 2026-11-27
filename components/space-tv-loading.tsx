@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, useCallback } from "react"
+import { useEffect, useState, useCallback } from "react"
 import { ShaderAnimation } from "@/components/ui/shader-lines"
 
 function LoadingBar({ progress }: { progress: number }) {
@@ -58,31 +58,6 @@ export function SpaceTvLoading({ onComplete }: SpaceTvLoadingProps) {
   const [statusText, setStatusText] = useState("Initializing")
   const [shaderOpacity, setShaderOpacity] = useState(0)
   const [brandVisible, setBrandVisible] = useState(false)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-
-  useEffect(() => {
-    const audio = new Audio("/audio/space-tv-loading-sound.mp3")
-    audioRef.current = audio
-    audio.preload = "auto"
-    audio.volume = 0.85
-    audio.load()
-
-    const tryPlay = () => {
-      if (!audioRef.current) return
-      void audioRef.current.play().catch(() => {})
-    }
-
-    tryPlay()
-    window.addEventListener("pointerdown", tryPlay, { once: true })
-    window.addEventListener("keydown", tryPlay, { once: true })
-
-    return () => {
-      window.removeEventListener("pointerdown", tryPlay)
-      window.removeEventListener("keydown", tryPlay)
-      audio.pause()
-      audio.currentTime = 0
-    }
-  }, [])
 
   const simulateLoading = useCallback(() => {
     const steps = [

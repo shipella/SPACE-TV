@@ -28,7 +28,7 @@ export async function getTopAnime(page: number = 1): Promise<TMDBMovie[]> {
   ])
 
   return dedupe([
-    ...tv.results.map((item) => ({ ...item, media_type: "tv" })),
+    ...tv.results.map((item) => ({ ...item, media_type: "anime" })),
     ...movies.results.map((item) => ({ ...item, media_type: "movie" })),
   ]).slice(0, 24)
 }

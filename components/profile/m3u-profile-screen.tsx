@@ -46,7 +46,7 @@ export function M3UProfileScreen({ onBack }: M3UProfileScreenProps) {
         {/* App logo card */}
         <GlassCard intensity="medium" className="w-full max-w-sm p-6 flex flex-col items-center gap-3">
           <Image
-            src="/images/spacetv-logo.png"
+            src="/images/spacetv-logo.jpg"
             alt="Space TV"
             width={80}
             height={80}

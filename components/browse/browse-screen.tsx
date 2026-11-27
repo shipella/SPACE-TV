@@ -7,8 +7,8 @@ import { ArrowLeft, Loader2 } from "lucide-react"
 import { PosterCard } from "@/components/home/poster-card"
 import { GlassButton, GlassCard, GlassIconButton, GlassSectionHeader } from "@/components/ui/liquid-glass"
 import { t } from "@/lib/app-language"
-import { getTopAnime } from "@/lib/anime"
 import { getNowPlayingMovies, getPopularMovies, getPopularTV, tmdbImg, type TMDBMovie } from "@/lib/tmdb"
+import { getTopAnime } from "@/lib/anime"
 import { usePlayerStore } from "@/store/use-player-store"
 
 interface BrowseScreenProps {
@@ -67,7 +67,7 @@ export function BrowseScreen({ onBack }: BrowseScreenProps) {
   const canLoadMore = useMemo(() => items.length > 0 && page < 25, [items.length, page])
 
   return (
-    <div className="relative flex flex-1 flex-col overflow-y-auto pb-28 pt-4 safe-area-top lg:pl-[166px] xl:pl-[172px] lg:pt-4">
+    <div className="relative flex flex-1 flex-col overflow-y-auto pb-28 pt-4 safe-area-top lg:pt-6">
       <div className="screen-sheen" />
 
       <div className="sticky top-0 z-20 px-5 pb-4 backdrop-blur-[10px]">

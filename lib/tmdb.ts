@@ -1,9 +1,9 @@
-const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY || "5ec171c6bf26c707ac208ba4bb5b88b5"
+const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY || "CONFIGURE_YOUR_API_KEY"
 const BASE_URL = "https://api.themoviedb.org/3"
 const IMG_BASE = "https://image.tmdb.org/t/p"
 
 export const tmdbImg = (path: string | null | undefined, size: string = "w500") =>
-  path ? (/^https?:\/\//i.test(path) ? path : `${IMG_BASE}/${size}${path}`) : null
+  path ? `${IMG_BASE}/${size}${path}` : null
 
 // Genre ID to name mapping (TMDB standard)
 export const GENRE_MAP: Record<number, string> = {
@@ -69,6 +69,8 @@ export interface TMDBDetail {
   number_of_seasons?: number
   number_of_episodes?: number
   genres: { id: number; name: string }[]
+  budget?: number
+  revenue?: number
   credits?: {
     cast: { id: number; name: string; character: string; profile_path: string | null }[]
     crew: { id: number; name: string; job: string }[]
@@ -85,8 +87,6 @@ export interface TMDBDetail {
     results: { key: string; site: string; type: string; name: string }[]
   }
   created_by?: { id: number; name: string }[]
-  networks?: { id: number; name: string; logo_path?: string | null }[]
-  production_companies?: { id: number; name: string; logo_path?: string | null }[]
 }
 
 export interface TMDBExternalIds {
@@ -98,6 +98,30 @@ export interface TMDBSearchResult {
   total_results: number
   total_pages: number
   results: TMDBMovie[]
+}
+
+export interface PersonCredit {
+  id: number
+  media_type: "movie" | "tv"
+  title?: string
+  name?: string
+  character?: string
+  job?: string
+  poster_path: string | null
+  release_date?: string
+  first_air_date?: string
+  vote_average: number
+  vote_count?: number
+  popularity: number
+}
+
+export interface PersonDetails {
+  id: number
+  name: string
+  biography?: string
+  profile_path: string | null
+  known_for_department?: string
+  combined_credits?: { cast: PersonCredit[]; crew: PersonCredit[] }
 }
 
 async function tmdbFetch<T>(endpoint: string, params: Record<string, string> = {}): Promise<T> {
@@ -125,6 +149,28 @@ export async function discoverMovies(params: Record<string, string> = {}): Promi
 
 export async function discoverTV(params: Record<string, string> = {}): Promise<TMDBSearchResult> {
   return tmdbFetch<TMDBSearchResult>("/discover/tv", params)
+}
+
+export const WATCH_PROVIDERS: { id: number; label: string }[] = [
+  { id: 8, label: "Netflix" },
+  { id: 9, label: "Amazon" },
+  { id: 337, label: "Disney+" },
+  { id: 1899, label: "Max" },
+]
+
+export async function discoverByProvider(params: Record<string, string> = {}): Promise<TMDBSearchResult> {
+  return tmdbFetch<TMDBSearchResult>("/discover/tv", {
+    watch_region: "US",
+    ...params,
+  })
+}
+
+export async function discoverRecent(params: Record<string, string> = {}): Promise<TMDBSearchResult> {
+  return tmdbFetch<TMDBSearchResult>("/discover/movie", {
+    sort_by: "primary_release_date.desc",
+    "vote_count.gte": "50",
+    ...params,
+  })
 }
 
 export async function getMovieDetails(id: number): Promise<TMDBDetail> {
@@ -191,10 +237,33 @@ export function getRuntime(detail: TMDBDetail): string {
 }
 
 export function getTrailerKey(detail: TMDBDetail): string | null {
-  const trailer = detail.videos?.results?.find(
-    (v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser")
+  const results = detail.videos?.results
+  if (!results) return null
+
+  const shortsPattern = /short|#shorts|clip|scene|fancam|compilation/i
+  const officialPattern = /official/i
+
+  const candidates = results.filter(
+    (v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser") && v.key && !shortsPattern.test(v.name)
   )
-  return trailer?.key || null
+
+  const officialTrailers = candidates.filter(
+    (v) => v.type === "Trailer" && officialPattern.test(v.name)
+  )
+  if (officialTrailers.length > 0) return officialTrailers[0].key
+
+  const allTrailers = candidates.filter((v) => v.type === "Trailer")
+  if (allTrailers.length > 0) return allTrailers[0].key
+
+  const officialTeasers = candidates.filter(
+    (v) => v.type === "Teaser" && officialPattern.test(v.name)
+  )
+  if (officialTeasers.length > 0) return officialTeasers[0].key
+
+  const allTeasers = candidates.filter((v) => v.type === "Teaser")
+  if (allTeasers.length > 0) return allTeasers[0].key
+
+  return null
 }
 
 export function getReleaseYear(item: TMDBMovie): string {
@@ -227,7 +296,7 @@ export async function matchChannelToTMDB(channelName: string): Promise<TMDBMovie
   }
 }
 
-const YOUTUBE_API_KEY = "AIzaSyDSTF603p3F5IPSjNztkCVIpAH-stIyDzQ"
+const YOUTUBE_API_KEY = "CONFIGURE_YOUR_API_KEY"
 const YOUTUBE_BASE_URL = "https://www.googleapis.com/youtube/v3"
 
 export interface YouTubeVideo {
@@ -247,20 +316,52 @@ export interface YouTubeSearchResult {
 
 export async function searchYouTubeTrailer(title: string, isTV: boolean = false): Promise<string | null> {
   try {
-    const query = isTV ? `TMDB ${title} official trailer tv series` : `TMDB ${title} official trailer movie`
+    const query = isTV
+      ? `"${title}" official trailer`
+      : `"${title}" movie official trailer`
     const params = new URLSearchParams({
       part: "snippet",
       maxResults: "5",
       q: query,
       type: "video",
+      videoEmbeddable: "true",
+      videoSyndicated: "true",
       key: YOUTUBE_API_KEY,
     })
     const res = await fetch(`${YOUTUBE_BASE_URL}/search?${params}`)
     if (!res.ok) return null
     const data: YouTubeSearchResult = await res.json()
-    if (data.items && data.items.length > 0) {
-      return data.items[0].id.videoId
+
+    const officialTrailerRe = /official trailer/i
+    const trailerRe = /trailer/i
+    const shortsRe = /short|#shorts|clip|scene|teaser|fancam/i
+    const penaltyRe = /short|#shorts|clip|scene/i
+
+    if (!data.items || data.items.length === 0) return null
+
+    let bestItem: YouTubeVideo | null = null
+    let bestScore = -Infinity
+
+    for (const item of data.items) {
+      if (!item.id.videoId) continue
+      const t = item.snippet.title.toLowerCase()
+      let score = 0
+      if (officialTrailerRe.test(t)) score += 3
+      else if (trailerRe.test(t)) score += 2
+      if (!shortsRe.test(t)) score += 1
+      if (penaltyRe.test(t)) score -= 2
+      if (score > bestScore) {
+        bestScore = score
+        bestItem = item
+      }
     }
+
+    if (bestItem && bestScore >= 0) return bestItem.id.videoId
+
+    // Last resort: first embeddable item with a videoId
+    const fallback = data.items.find((i) => i.id.videoId)
+    if (fallback) return fallback.id.videoId
+
     return null
   } catch {
     return null
@@ -354,8 +455,8 @@ export async function searchPerson(query: string, page: number = 1): Promise<{ p
   return tmdbFetch("/search/person", { query, page: String(page) })
 }
 
-export async function getPersonDetails(id: number): Promise<{ id: number; name: string; biography: string; profile_path: string | null; known_for: TMDBMovie[] }> {
-  return tmdbFetch(`/person/${id}`, { append_to_response: "combined_credits" })
+export async function getPersonDetails(id: number): Promise<PersonDetails> {
+  return tmdbFetch<PersonDetails>(`/person/${id}`, { append_to_response: "combined_credits" })
 }
 
 export function isMovie(item: TMDBMovie | TMDBDetail): boolean {
